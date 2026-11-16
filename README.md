@@ -1,6 +1,5 @@
 # Dashboard Analisis dan Klasifikasi Diabetes Mellitus — RSUD Porsea
 
-<<<<<<< Updated upstream
 Prototipe dashboard Streamlit untuk mengeksplorasi beban kunjungan, profil pasien, dan klasifikasi Diabetes Mellitus pada periode 2023–2025. Dataset prototipe harus berupa data simulasi (dummy), bukan data pasien asli.
 
 ## Halaman dashboard
@@ -39,10 +38,14 @@ Python, Streamlit, Supabase, pandas, NumPy, Plotly, SciPy, statsmodels, dan scik
 ## Anggota tim
 
 Lengkapi nama anggota tim dan perannya di sini.
-=======
+
+---
+
+## Versi Alternatif: Aplikasi Penyiapan Data Kunjungan Pasien
+
 Aplikasi Streamlit untuk menyiapkan dan meninjau data kunjungan pasien Diabetes Mellitus. Aplikasi menerima data CSV atau Excel, memvalidasi dan membersihkan baris, lalu menampilkan distribusi kategori diagnosis serta menyediakan unduhan hasil dalam format CSV.
 
-## Fitur
+### Fitur
 
 - Memuat berkas `.csv` dan `.xlsx` melalui aplikasi atau dari folder `data/raw`.
 - Menormalkan nama kolom dan memvalidasi data pasien.
@@ -50,12 +53,12 @@ Aplikasi Streamlit untuk menyiapkan dan meninjau data kunjungan pasien Diabetes 
 - Menampilkan distribusi kategori diabetes dan tabel hasil pemrosesan.
 - Menyimpan hasil bersih di `data/processed/patients_clean.csv` dan menyediakan unduhan.
 
-## Persyaratan
+### Persyaratan
 
 - Python 3.10 atau lebih baru.
 - Dependensi yang tercantum di `requirements.txt`.
 
-## Instalasi dan menjalankan aplikasi
+### Instalasi dan menjalankan aplikasi
 
 Buat dan aktifkan virtual environment, lalu pasang dependensi:
 
@@ -84,7 +87,7 @@ streamlit run app.py
 
 Buka alamat lokal yang ditampilkan Streamlit di terminal.
 
-## Format data
+### Format data
 
 Unggah CSV atau Excel (`.xlsx`) dengan kolom wajib berikut. Nama kolom tidak peka huruf besar/kecil; spasi akan dinormalisasi menjadi garis bawah.
 
@@ -98,23 +101,22 @@ Baris dengan nilai wajib yang kosong atau tanggal tidak valid akan ditolak. Bari
 
 Sebagai alternatif unggah, letakkan berkas CSV atau Excel di `data/raw` lalu pilih berkas tersebut pada sidebar.
 
-## Kategori diagnosis
+### Kategori diagnosis
 
 Pemetaan kategori dikonfigurasi melalui `DIAGNOSIS_MAPPING` di `src/dm_analysis/config.py`. Isikan pasangan kode/label diagnosis dengan kategori yang telah divalidasi oleh tim klinis. Pencocokan mengabaikan spasi di awal/akhir serta perbedaan kapitalisasi.
 
 Sebelum pemetaan diisi, diagnosis yang belum dikenal akan ditampilkan sebagai **Belum diklasifikasikan**. Aplikasi tidak menyimpulkan tipe diabetes dari kode yang tidak dipetakan.
 
-## Hasil pemrosesan
+### Hasil pemrosesan
 
 Setelah data berhasil diproses, aplikasi menulis `data/processed/patients_clean.csv`. Folder `data/raw` disediakan untuk berkas masukan lokal; jangan memasukkan data pasien yang belum dianonimkan atau tidak diotorisasi.
 
-## Menjalankan pengujian
+### Menjalankan pengujian
 
 ```bash
 python -m unittest discover -s tests
 ```
 
-## Integrasi Supabase
+### Integrasi Supabase
 
 Klien Supabase tersedia di `src/dm_analysis/storage/supabase_client.py`, tetapi belum digunakan oleh alur aplikasi saat ini. Jika integrasi tersebut akan digunakan, salin `.env.example` menjadi `.env` lalu isi `SUPABASE_URL` dan `SUPABASE_KEY` melalui secret yang aman. Jangan commit `.env` atau membagikan kredensial.
->>>>>>> Stashed changes
