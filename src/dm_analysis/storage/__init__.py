@@ -1,0 +1,1 @@
+"""Konektor penyimpanan data."""
