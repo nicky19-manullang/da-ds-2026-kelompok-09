@@ -1,15 +1,13 @@
 .env
-.venv/
 __pycache__/
-*.py[cod]
+*.pyc
+.venv/
+venv/
 .pytest_cache/
 .streamlit/secrets.toml
-
-# Data pasien / hasil olahan tidak boleh masuk version control.
 data/raw/*
 data/interim/*
 data/processed/*
 !data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep
-
