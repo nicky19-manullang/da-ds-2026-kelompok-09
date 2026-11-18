@@ -7,12 +7,15 @@ from utils import angka, banner, filter_sidebar, muat_data, persen, versi_data
 
 def ringkas_kontrol(pasien: pd.DataFrame) -> dict:
     dm = pasien[pasien["status"].eq("DM")].copy()
-    hba1c = pd.to_numeric(dm["hba1c_rata"], errors="coerce") if "hba1c_rata" in dm else pd.Series(dtype="float")
-    glukosa = pd.to_numeric(dm["glukosa_rata"], errors="coerce") if "glukosa_rata" in dm else pd.Series(dtype="float")
+    hba1c_kolom = next((kolom for kolom in ("hba1c_rata", "hba1c") if kolom in dm), None)
+    glukosa_kolom = next((kolom for kolom in ("glukosa_rata", "gula_darah") if kolom in dm), None)
+    hba1c = pd.to_numeric(dm[hba1c_kolom], errors="coerce") if hba1c_kolom else pd.Series(dtype="float")
+    glukosa = pd.to_numeric(dm[glukosa_kolom], errors="coerce") if glukosa_kolom else pd.Series(dtype="float")
+    terkendali = hba1c.dropna().le(7)
 
-    terkendali = hba1c.dropna().le(7).sum()
-    tidak_terkendali = hba1c.dropna().gt(7).sum()
-    hba1c_ada = hba1c.notna().sum()
+    hba1c_ada = int(hba1c.notna().sum())
+    glukosa_ada = int(glukosa.notna().sum())
+    n_dm = len(dm)
 
     if hba1c_ada:
         status_hba1c = pd.Series(
@@ -23,14 +26,38 @@ def ringkas_kontrol(pasien: pd.DataFrame) -> dict:
     else:
         distribusi = pd.DataFrame(columns=["Status", "Pasien"])
 
+    laboratorium = dm.copy()
+    laboratorium["HbA1c"] = hba1c
+    laboratorium["Glukosa"] = glukosa
+    laboratorium["Status kontrol"] = laboratorium["HbA1c"].map(
+        lambda nilai: "Terkendali" if pd.notna(nilai) and nilai <= 7 else ("Tidak terkendali" if pd.notna(nilai) else "Belum diperiksa")
+    )
+    usia_kolom = next((kolom for kolom in ("kelompok_usia", "kelompok_umur") if kolom in laboratorium), None)
+    jenis_kolom = "jenis_kelamin_label" if "jenis_kelamin_label" in laboratorium else "jenis_kelamin"
+
+    karakteristik = laboratorium[
+        laboratorium["Status kontrol"].ne("Belum diperiksa")
+    ].copy()
+    if usia_kolom:
+        karakteristik["Kelompok usia"] = karakteristik[usia_kolom].astype("string").fillna("Tidak tercatat")
+    karakteristik["Jenis kelamin"] = laboratorium[jenis_kolom].astype("string").fillna("Tidak tercatat") if jenis_kolom in laboratorium else "Tidak tersedia"
+
     return {
-        "n_dm": len(dm),
-        "n_hba1c": int(hba1c_ada),
-        "n_glukosa": int(glukosa.notna().sum()),
-        "terkendali": int(terkendali),
-        "tidak_terkendali": int(tidak_terkendali),
+        "n_dm": n_dm,
+        "n_hba1c": hba1c_ada,
+        "n_glukosa": glukosa_ada,
+        "kelengkapan_hba1c": (hba1c_ada / n_dm * 100) if n_dm else 0,
+        "kelengkapan_glukosa": (glukosa_ada / n_dm * 100) if n_dm else 0,
+        "terkendali": int(terkendali.sum()),
+        "tidak_terkendali": int((~terkendali).sum()),
         "hba1c_rata": float(hba1c.dropna().mean()) if hba1c.notna().any() else None,
         "glukosa_rata": float(glukosa.dropna().mean()) if glukosa.notna().any() else None,
+        "hba1c_median": float(hba1c.dropna().median()) if hba1c.notna().any() else None,
+        "glukosa_median": float(glukosa.dropna().median()) if glukosa.notna().any() else None,
+        "hba1c": hba1c.dropna(),
+        "glukosa": glukosa.dropna(),
+        "laboratorium": laboratorium,
+        "karakteristik": karakteristik,
         "distribusi": distribusi,
     }
 
@@ -55,11 +82,13 @@ def main():
         return
 
     ringkasan = ringkas_kontrol(pasien)
-    metrik = st.columns(4)
+    metrik = st.columns(6)
     metrik[0].metric("Pasien DM", angka(ringkasan["n_dm"]))
-    metrik[1].metric("DM dengan HbA1c", angka(ringkasan["n_hba1c"]))
-    metrik[2].metric("Rata-rata HbA1c", f"{ringkasan['hba1c_rata']:.1f}%" if ringkasan["hba1c_rata"] is not None else "-")
-    metrik[3].metric("Rata-rata glukosa", f"{ringkasan['glukosa_rata']:.1f} mg/dL" if ringkasan["glukosa_rata"] is not None else "-")
+    metrik[1].metric("Kelengkapan HbA1c", persen(ringkasan["kelengkapan_hba1c"]))
+    metrik[2].metric("DM dengan HbA1c", angka(ringkasan["n_hba1c"]))
+    metrik[3].metric("Rata-rata HbA1c", f"{ringkasan['hba1c_rata']:.1f}%" if ringkasan["hba1c_rata"] is not None else "-")
+    metrik[4].metric("Kelengkapan glukosa", persen(ringkasan["kelengkapan_glukosa"]))
+    metrik[5].metric("Rata-rata glukosa", f"{ringkasan['glukosa_rata']:.1f} mg/dL" if ringkasan["glukosa_rata"] is not None else "-")
 
     st.subheader("Status kontrol berdasarkan HbA1c")
     distribusi = ringkasan["distribusi"]
@@ -90,6 +119,105 @@ def main():
             hide_index=True,
             use_container_width=True,
         )
+
+    st.subheader("Distribusi hasil pemeriksaan")
+    lab = ringkasan["laboratorium"]
+    col1, col2 = st.columns(2)
+    with col1:
+        if lab["HbA1c"].dropna().empty:
+            st.info("Data HbA1c belum tersedia.")
+        else:
+            fig = px.histogram(
+                lab.dropna(subset=["HbA1c"]),
+                x="HbA1c",
+                nbins=12,
+                labels={"HbA1c": "HbA1c (%)"},
+            )
+            fig.add_vline(x=7, line_dash="dash", line_color="#E4572E", annotation_text="Ambang 7%")
+            st.plotly_chart(fig, use_container_width=True)
+    with col2:
+        if lab["Glukosa"].dropna().empty:
+            st.info("Data glukosa belum tersedia.")
+        else:
+            fig = px.histogram(
+                lab.dropna(subset=["Glukosa"]),
+                x="Glukosa",
+                nbins=12,
+                labels={"Glukosa": "Glukosa rata-rata (mg/dL)"},
+                color_discrete_sequence=["#2E86AB"],
+            )
+            st.plotly_chart(fig, use_container_width=True)
+
+    st.subheader("Hubungan HbA1c dan glukosa")
+    berpasangan = lab.dropna(subset=["HbA1c", "Glukosa"])
+    if len(berpasangan) < 2:
+        st.info("Minimal dua pasien dengan HbA1c dan glukosa diperlukan untuk menampilkan hubungan.")
+    else:
+        fig = px.scatter(
+            berpasangan,
+            x="HbA1c",
+            y="Glukosa",
+            color="Status kontrol",
+            opacity=0.75,
+            labels={
+                "HbA1c": "HbA1c (%)",
+                "Glukosa": "Glukosa rata-rata (mg/dL)",
+            },
+        )
+        fig.add_hline(y=126, line_dash="dash", line_color="#E4572E", annotation_text="126 mg/dL")
+        fig.add_vline(x=7, line_dash="dash", line_color="#E4572E", annotation_text="Ambang 7%")
+        st.plotly_chart(fig, use_container_width=True)
+        korelasi = berpasangan["HbA1c"].corr(berpasangan["Glukosa"])
+        st.caption(f"Koefisien korelasi Pearson pada pasien berpasangan: {korelasi:.3f}." if pd.notna(korelasi) else "Koefisien korelasi tidak dapat dihitung.")
+
+    st.subheader("Status kontrol berdasarkan karakteristik")
+    karakteristik = ringkasan["karakteristik"]
+    if karakteristik.empty:
+        st.info("Data karakteristik dan HbA1c belum cukup untuk analisis.")
+    else:
+        c1, c2 = st.columns(2)
+        with c1:
+            if "Kelompok usia" in karakteristik:
+                proporsi_usia = (
+                    karakteristik.groupby(["Kelompok usia", "Status kontrol"], dropna=False)
+                    .size()
+                    .rename("Pasien")
+                    .reset_index()
+                )
+                proporsi_usia["Proporsi"] = proporsi_usia["Pasien"] / proporsi_usia.groupby("Kelompok usia")["Pasien"].transform("sum") * 100
+                fig = px.bar(
+                    proporsi_usia,
+                    x="Kelompok usia",
+                    y="Proporsi",
+                    color="Status kontrol",
+                    barmode="stack",
+                    labels={"Proporsi": "Proporsi (%)"},
+                )
+                fig.update_layout(yaxis_ticksuffix="%")
+                st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("Kolom kelompok usia belum tersedia.")
+        with c2:
+            if "Jenis kelamin" in karakteristik:
+                proporsi_jk = (
+                    karakteristik.groupby(["Jenis kelamin", "Status kontrol"], dropna=False)
+                    .size()
+                    .rename("Pasien")
+                    .reset_index()
+                )
+                proporsi_jk["Proporsi"] = proporsi_jk["Pasien"] / proporsi_jk.groupby("Jenis kelamin")["Pasien"].transform("sum") * 100
+                fig = px.bar(
+                    proporsi_jk,
+                    x="Jenis kelamin",
+                    y="Proporsi",
+                    color="Status kontrol",
+                    barmode="stack",
+                    labels={"Proporsi": "Proporsi (%)"},
+                )
+                fig.update_layout(yaxis_ticksuffix="%")
+                st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("Kolom jenis kelamin belum tersedia.")
 
     st.caption(
         "Interpretasi kontrol glikemik perlu dikonfirmasi oleh penanggung jawab klinis "
