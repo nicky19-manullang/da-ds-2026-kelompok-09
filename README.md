@@ -6,7 +6,7 @@ Prototipe dashboard Streamlit untuk mengeksplorasi beban kunjungan, profil pasie
 
 - **Ringkasan:** KPI pasien unik dan kunjungan, prevalensi DM, tren tahunan/bulanan, dan sebaran tipe DM.
 - **Faktor Berhubungan:** analisis deskriptif proporsi faktor pasien menurut status DM dan Non-DM.
-- **Kontrol Glikemik:** KPI kelengkapan, histogram HbA1c/glukosa, hubungan keduanya, serta ringkasan menurut usia dan jenis kelamin pada pasien DM.
+- **Kontrol Glikemik:** KPI kelengkapan, histogram HbA1c/glukosa, hubungan keduanya, serta ringkasan menurut usia dan jenis kelamin pada pasien DM dengan filter lokal tiap visualisasi.
 - **Profil Pasien:** disiapkan sebagai halaman pengembangan.
 - **Klasifikasi Tipe DM, Deteksi Pasien, Deteksi Pasien Manual:** kerangka fitur deteksi.
 - **Kualitas Data, Pertanyaan Penelitian:** kerangka halaman untuk pelaporan dan eksplorasi.

@@ -62,6 +62,16 @@ def ringkas_kontrol(pasien: pd.DataFrame) -> dict:
     }
 
 
+def filter_status(kolom_kontrol: str = "Status kontrol"):
+    pilihan = st.pills(
+        "Status kontrol",
+        options=["Semua", "Terkendali", "Tidak terkendali", "Belum diperiksa"],
+        default="Semua",
+        key=f"filter_{kolom_kontrol}",
+    )
+    return None if pilihan == "Semua" else pilihan
+
+
 def main():
     banner()
     st.title("Kontrol glikemik pasien Diabetes Mellitus")
@@ -91,7 +101,13 @@ def main():
     metrik[5].metric("Rata-rata glukosa", f"{ringkasan['glukosa_rata']:.1f} mg/dL" if ringkasan["glukosa_rata"] is not None else "-")
 
     st.subheader("Status kontrol berdasarkan HbA1c")
+    pilihan_status_ringkasan = filter_status("ringkasan")
+    distribusi_lab = ringkasan["laboratorium"]
+    if pilihan_status_ringkasan:
+        distribusi_lab = distribusi_lab[distribusi_lab["Status kontrol"].eq(pilihan_status_ringkasan)]
     distribusi = ringkasan["distribusi"]
+    if pilihan_status_ringkasan:
+        distribusi = distribusi[distribusi["Status"].eq(pilihan_status_ringkasan)]
     if distribusi.empty:
         st.info("Data HbA1c belum tersedia pada filter yang dipilih.")
     else:
@@ -124,11 +140,18 @@ def main():
     lab = ringkasan["laboratorium"]
     col1, col2 = st.columns(2)
     with col1:
-        if lab["HbA1c"].dropna().empty:
+        pilihan_hba1c = st.pills(
+            "Filter status HbA1c",
+            options=["Semua", "Terkendali", "Tidak terkendali"],
+            default="Semua",
+            key="filter_histogram_hba1c",
+        )
+        lab_hba1c = lab if pilihan_hba1c == "Semua" else lab[lab["Status kontrol"].eq(pilihan_hba1c)]
+        if lab_hba1c["HbA1c"].dropna().empty:
             st.info("Data HbA1c belum tersedia.")
         else:
             fig = px.histogram(
-                lab.dropna(subset=["HbA1c"]),
+                lab_hba1c.dropna(subset=["HbA1c"]),
                 x="HbA1c",
                 nbins=12,
                 labels={"HbA1c": "HbA1c (%)"},
@@ -136,11 +159,18 @@ def main():
             fig.add_vline(x=7, line_dash="dash", line_color="#E4572E", annotation_text="Ambang 7%")
             st.plotly_chart(fig, use_container_width=True)
     with col2:
-        if lab["Glukosa"].dropna().empty:
+        pilihan_glukosa = st.pills(
+            "Filter status glukosa",
+            options=["Semua", "Terkendali", "Tidak terkendali"],
+            default="Semua",
+            key="filter_histogram_glukosa",
+        )
+        lab_glukosa = lab if pilihan_glukosa == "Semua" else lab[lab["Status kontrol"].eq(pilihan_glukosa)]
+        if lab_glukosa["Glukosa"].dropna().empty:
             st.info("Data glukosa belum tersedia.")
         else:
             fig = px.histogram(
-                lab.dropna(subset=["Glukosa"]),
+                lab_glukosa.dropna(subset=["Glukosa"]),
                 x="Glukosa",
                 nbins=12,
                 labels={"Glukosa": "Glukosa rata-rata (mg/dL)"},
@@ -149,7 +179,14 @@ def main():
             st.plotly_chart(fig, use_container_width=True)
 
     st.subheader("Hubungan HbA1c dan glukosa")
-    berpasangan = lab.dropna(subset=["HbA1c", "Glukosa"])
+    pilihan_scatter = st.pills(
+        "Filter scatterplot",
+        options=["Semua", "Terkendali", "Tidak terkendali"],
+        default="Semua",
+        key="filter_scatter",
+    )
+    lab_scatter = lab if pilihan_scatter == "Semua" else lab[lab["Status kontrol"].eq(pilihan_scatter)]
+    berpasangan = lab_scatter.dropna(subset=["HbA1c", "Glukosa"])
     if len(berpasangan) < 2:
         st.info("Minimal dua pasien dengan HbA1c dan glukosa diperlukan untuk menampilkan hubungan.")
     else:
@@ -177,45 +214,73 @@ def main():
     else:
         c1, c2 = st.columns(2)
         with c1:
+            pilihan_usia = st.pills(
+                "Filter status usia",
+                options=["Semua", "Terkendali", "Tidak terkendali"],
+                default="Semua",
+                key="filter_status_usia",
+            )
+            karakteristik_usia = (
+                karakteristik
+                if pilihan_usia == "Semua"
+                else karakteristik[karakteristik["Status kontrol"].eq(pilihan_usia)]
+            )
             if "Kelompok usia" in karakteristik:
                 proporsi_usia = (
-                    karakteristik.groupby(["Kelompok usia", "Status kontrol"], dropna=False)
+                    karakteristik_usia.groupby(["Kelompok usia", "Status kontrol"], dropna=False)
                     .size()
                     .rename("Pasien")
                     .reset_index()
                 )
-                proporsi_usia["Proporsi"] = proporsi_usia["Pasien"] / proporsi_usia.groupby("Kelompok usia")["Pasien"].transform("sum") * 100
-                fig = px.bar(
-                    proporsi_usia,
-                    x="Kelompok usia",
-                    y="Proporsi",
-                    color="Status kontrol",
-                    barmode="stack",
-                    labels={"Proporsi": "Proporsi (%)"},
-                )
-                fig.update_layout(yaxis_ticksuffix="%")
-                st.plotly_chart(fig, use_container_width=True)
+                if proporsi_usia.empty:
+                    st.info("Tidak ada data untuk filter status usia.")
+                else:
+                    proporsi_usia["Proporsi"] = proporsi_usia["Pasien"] / proporsi_usia.groupby("Kelompok usia")["Pasien"].transform("sum") * 100
+                    fig = px.bar(
+                        proporsi_usia,
+                        x="Kelompok usia",
+                        y="Proporsi",
+                        color="Status kontrol",
+                        barmode="stack",
+                        labels={"Proporsi": "Proporsi (%)"},
+                    )
+                    fig.update_layout(yaxis_ticksuffix="%")
+                    st.plotly_chart(fig, use_container_width=True)
             else:
                 st.info("Kolom kelompok usia belum tersedia.")
         with c2:
+            pilihan_jk = st.pills(
+                "Filter status jenis kelamin",
+                options=["Semua", "Terkendali", "Tidak terkendali"],
+                default="Semua",
+                key="filter_status_jk",
+            )
+            karakteristik_jk = (
+                karakteristik
+                if pilihan_jk == "Semua"
+                else karakteristik[karakteristik["Status kontrol"].eq(pilihan_jk)]
+            )
             if "Jenis kelamin" in karakteristik:
                 proporsi_jk = (
-                    karakteristik.groupby(["Jenis kelamin", "Status kontrol"], dropna=False)
+                    karakteristik_jk.groupby(["Jenis kelamin", "Status kontrol"], dropna=False)
                     .size()
                     .rename("Pasien")
                     .reset_index()
                 )
-                proporsi_jk["Proporsi"] = proporsi_jk["Pasien"] / proporsi_jk.groupby("Jenis kelamin")["Pasien"].transform("sum") * 100
-                fig = px.bar(
-                    proporsi_jk,
-                    x="Jenis kelamin",
-                    y="Proporsi",
-                    color="Status kontrol",
-                    barmode="stack",
-                    labels={"Proporsi": "Proporsi (%)"},
-                )
-                fig.update_layout(yaxis_ticksuffix="%")
-                st.plotly_chart(fig, use_container_width=True)
+                if proporsi_jk.empty:
+                    st.info("Tidak ada data untuk filter status jenis kelamin.")
+                else:
+                    proporsi_jk["Proporsi"] = proporsi_jk["Pasien"] / proporsi_jk.groupby("Jenis kelamin")["Pasien"].transform("sum") * 100
+                    fig = px.bar(
+                        proporsi_jk,
+                        x="Jenis kelamin",
+                        y="Proporsi",
+                        color="Status kontrol",
+                        barmode="stack",
+                        labels={"Proporsi": "Proporsi (%)"},
+                    )
+                    fig.update_layout(yaxis_ticksuffix="%")
+                    st.plotly_chart(fig, use_container_width=True)
             else:
                 st.info("Kolom jenis kelamin belum tersedia.")
 
