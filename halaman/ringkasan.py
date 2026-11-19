@@ -2,7 +2,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from utils import WARNA, WARNA_TIPE, URUTAN_TIPE, angka, persen, banner, filter_sidebar, muat_data, versi_data
+from utils import WARNA, WARNA_TIPE, URUTAN_TIPE, angka, persen, banner, filter_sidebar, gaya_dashboard, gaya_grafik, muat_data, versi_data
 
 
 def _share(numerator, denominator):
@@ -45,6 +45,7 @@ def ringkas_temuan(p, k):
 
 
 def main():
+    gaya_dashboard()
     banner()
     st.title("Ringkasan beban kasus Diabetes Mellitus")
     st.caption("RSUD Porsea, Januari 2023 sampai Desember 2025. Unit analisis adalah pasien unik; kunjungan dihitung terpisah untuk melihat beban layanan.")
@@ -72,19 +73,50 @@ def main():
         c1, c2 = st.columns(2)
         with c1:
             st.subheader("Pasien unik per tahun")
-            fig = px.bar(annual, x="tahun", y="Pasien unik", color="status", barmode="group", color_discrete_map=WARNA)
+            fig = px.bar(annual, x="tahun", y="Pasien unik", color="status", barmode="group", text_auto=True,
+                         color_discrete_map=WARNA, labels={"tahun": "Tahun", "status": "Status"})
+            fig.update_layout(legend_title_text="Status", yaxis_title="Pasien unik", title="Perbandingan pasien unik")
+            fig = gaya_grafik(fig, height=380)
             st.plotly_chart(fig, use_container_width=True)
         with c2:
-            st.subheader("Kunjungan per bulan")
-            fig = px.line(monthly, x="bulan", y="Kunjungan", color="status", markers=True, color_discrete_map=WARNA)
+            st.subheader("Tren kunjungan per bulan")
+            fig = px.line(monthly, x="bulan", y="Kunjungan", color="status", markers=True,
+                          color_discrete_map=WARNA, labels={"bulan": "Bulan", "status": "Status"})
+            fig.update_layout(legend_title_text="Status", yaxis_title="Jumlah kunjungan", title="Beban kunjungan bulanan")
+            fig.update_traces(line={"width": 2.5}, marker={"size": 6})
+            fig = gaya_grafik(fig, height=380)
             st.plotly_chart(fig, use_container_width=True)
 
+        st.subheader("Cerita dari data")
+        if not monthly.empty:
+            monthly_total = monthly.groupby("bulan", as_index=False)["Kunjungan"].sum()
+            peak = monthly_total.loc[monthly_total["Kunjungan"].idxmax()]
+            month_story = f"Bulan tersibuk pada data terpilih adalah **{peak['bulan']:%B %Y}** dengan **{angka(peak['Kunjungan'])} kunjungan total**."
+        else:
+            month_story = "Tidak ada kunjungan yang cocok dengan filter aktif."
+        dominant = s["tipe_dm"]
+        if not dominant.empty:
+            dominant_type, dominant_count = dominant.idxmax(), int(dominant.max())
+            type_story = f"Tipe yang paling sering tercatat adalah **{dominant_type}** ({angka(dominant_count)} pasien DM)."
+        else:
+            type_story = "Distribusi tipe DM belum dapat ditampilkan karena kolom tipe belum tersedia."
+        st.markdown(
+            f"Dari **{angka(s['n_pasien'])} pasien unik**, **{angka(s['n_dm'])}** berstatus DM "
+            f"(prevalensi **{persen(s['prev_dm'])}**). Terdapat **{angka(s['n_kunjungan'])} kunjungan**; "
+            f"{month_story} "
+            f"{type_story}"
+        )
     st.subheader("Tipe diabetes pada pasien DM")
     counts = s["tipe_dm"].reindex(URUTAN_TIPE).dropna().rename_axis("Tipe").reset_index(name="Pasien")
     if not counts.empty:
         counts["Label"] = counts.apply(lambda r: f"{angka(r.Pasien)} ({persen(_share(r.Pasien, s['n_dm']), 1)})", axis=1)
-        fig = px.bar(counts, x="Pasien", y="Tipe", orientation="h", text="Label", color="Tipe", color_discrete_map=WARNA_TIPE, category_orders={"Tipe": URUTAN_TIPE})
-        fig.update_layout(showlegend=False)
+        fig = px.bar(
+            counts, x="Pasien", y="Tipe", orientation="h", text="Label", color="Tipe",
+            color_discrete_map=WARNA_TIPE, category_orders={"Tipe": URUTAN_TIPE},
+            labels={"Pasien": "Pasien unik"},
+        )
+        fig.update_layout(showlegend=False, yaxis_title="", title="Komposisi tipe DM")
+        fig = gaya_grafik(fig, height=340)
         st.plotly_chart(fig, use_container_width=True)
     else:
         st.info("Kolom tipe DM belum tersedia pada data pasien.")
