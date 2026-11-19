@@ -44,6 +44,33 @@ def banner():
     st.warning("Dataset yang digunakan masih berupa simulasi (dummy), bukan data pasien RSUD Porsea yang sebenarnya.")
 
 
+def gaya_dashboard():
+    st.markdown(
+        """
+        <style>
+        [data-testid="stMainBlockContainer"] {max-width: 1440px; padding-top: 1.6rem; padding-bottom: 3rem;}
+        [data-testid="stMetric"] {background: #F7F8FA; border: 1px solid #E6E9EF; padding: 14px 16px; border-radius: 12px;}
+        [data-testid="stPlotlyChart"] {border: 1px solid #E6E9EF; border-radius: 12px; padding: 6px; background: #FFFFFF;}
+        h1 {letter-spacing: -0.025em;}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def gaya_grafik(fig, height=360):
+    """Tema Plotly bersama agar grafik mudah dibaca dan konsisten."""
+    fig.update_layout(
+        template="plotly_white", height=height, font={"family": "Arial, sans-serif", "size": 12, "color": "#262730"},
+        paper_bgcolor="#FFFFFF", plot_bgcolor="#FFFFFF",
+        margin={"l": 12, "r": 16, "t": 48, "b": 12},
+        hoverlabel={"bgcolor": "#262730", "font": {"color": "#FFFFFF"}},
+    )
+    fig.update_xaxes(showline=True, linecolor="#D6DAE1", ticks="outside", gridcolor="#EEF0F4", zerolinecolor="#D6DAE1")
+    fig.update_yaxes(showline=True, linecolor="#D6DAE1", ticks="outside", gridcolor="#EEF0F4", zerolinecolor="#D6DAE1")
+    return fig
+
+
 def _path(name: str) -> Path:
     return DATA_DIR / name
 
@@ -168,15 +195,26 @@ def _user_client():
 
 
 def simpan_deteksi_manual(data, probabilitas_dm, kategori_risiko, hasil_model):
-    client, user_id = _user_client()
-    payload = {col: data.get(col) for col in MANUAL_HISTORY_COLUMNS}
-    payload.update({"user_id": user_id, "probabilitas_dm": probabilitas_dm, "kategori_risiko": kategori_risiko, "hasil_model": hasil_model})
+    client, _ = _user_client()
+    payload = {
+        "input_data": {col: data.get(col) for col in MANUAL_HISTORY_COLUMNS},
+        "probabilitas_dm": float(probabilitas_dm),
+        "kategori_risiko": str(kategori_risiko),
+        "hasil_model": str(hasil_model),
+    }
     return client.table("manual_detections").insert(payload).execute()
 
 
 def muat_riwayat_deteksi_manual():
     client, user_id = _user_client()
-    return client.table("manual_detections").select("*").eq("user_id", user_id).order("created_at", desc=True).limit(100).execute()
+    return (
+        client.table("manual_detections")
+        .select("*")
+        .eq("user_id", user_id)
+        .order("created_at", desc=True)
+        .limit(100)
+        .execute()
+    )
 
 
 def hapus_riwayat_deteksi_manual():

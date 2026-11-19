@@ -21,6 +21,7 @@ import plotly.express as px
 import streamlit as st
 from scipy.stats import chi2_contingency, fisher_exact, mannwhitneyu
 from streamlit.errors import StreamlitAPIException
+from utils import gaya_dashboard, gaya_grafik
 
 ROOT = Path(__file__).resolve().parents[1]
 FILE_PASIEN = ROOT / "data" / "dm_pasien_bersih.csv"
@@ -216,11 +217,7 @@ def prevalensi_per_kelompok(pasien: pd.DataFrame, kolom: str) -> pd.DataFrame:
 
 
 def grafik_prevalensi(pasien: pd.DataFrame, kolom: str, judul: str, jenis: str | None = None):
-    """Persentase pasien DM per kelompok (bukan jumlah), dengan CI 95%.
-
-    jenis 'garis' untuk kategori berurutan (usia, IMT), 'batang' untuk kategori nominal.
-    Garis putus-putus = proporsi DM pada seluruh pasien yang sedang ditampilkan.
-    """
+    """Prevalensi pasien DM per kelompok dalam grafik 2D dengan CI 95%."""
     jenis = jenis or JENIS_GRAFIK.get(kolom, "batang")
     semua = _siapkan(pasien)
     keseluruhan = 100 * float((semua["status"] == "DM").mean())
@@ -234,7 +231,6 @@ def grafik_prevalensi(pasien: pd.DataFrame, kolom: str, judul: str, jenis: str |
     d["minus"] = d["prevalensi"] - d["ci_bawah"]
     d["pct_txt"] = [_angka(v) for v in d["prevalensi"]]
     d["ci_txt"] = [f"{_angka(a)}–{_angka(b)}" for a, b in zip(d["ci_bawah"], d["ci_atas"])]
-
     umum = dict(
         x="label", y="prevalensi", error_y="plus", error_y_minus="minus",
         color="Status", color_discrete_map=WARNA,
@@ -251,15 +247,14 @@ def grafik_prevalensi(pasien: pd.DataFrame, kolom: str, judul: str, jenis: str |
         "CI 95%: %{customdata[4]}%<br>%{customdata[1]} DM dari %{customdata[2]} pasien<extra></extra>"
     ))
     fig.add_hline(y=keseluruhan, line_dash="dash", line_color="gray", line_width=1)
-
     batas = max(float(d["ci_atas"].max()), keseluruhan) * 1.12
     fig.update_yaxes(range=[0, min(100.0, batas)], ticksuffix="%", title_text="% pasien DM")
-    fig.update_xaxes(title_text=f"{_n(kosong)} pasien tanpa data tidak ditampilkan" if kosong else None,
-                     title_font_size=11)
+    fig.update_xaxes(title_text=f"{_n(kosong)} pasien tanpa data tidak ditampilkan" if kosong else None, title_font_size=11)
     fig.update_layout(
         title_text=f"{judul}<br><sup>Garis putus-putus = keseluruhan {_angka(keseluruhan)}%</sup>",
         showlegend=False, height=360, margin=dict(t=65, b=10, l=10, r=10), title_font_size=15, bargap=0.4,
     )
+    fig = gaya_grafik(fig, height=360)
     return fig
 
 
@@ -342,6 +337,7 @@ def tampilkan() -> None:
         st.set_page_config(page_title="Profil Pasien | DM RSUD Porsea", layout="wide")
     except StreamlitAPIException:
         pass
+    gaya_dashboard()
     st.markdown(_CSS, unsafe_allow_html=True)
     _banner()
 

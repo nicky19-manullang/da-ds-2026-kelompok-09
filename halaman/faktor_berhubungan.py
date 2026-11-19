@@ -2,7 +2,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from utils import WARNA, angka, banner, filter_sidebar, muat_data, versi_data
+from utils import WARNA, angka, banner, filter_sidebar, gaya_dashboard, gaya_grafik, muat_data, versi_data
 
 
 FAKTOR = {
@@ -35,6 +35,7 @@ def ringkas_faktor(pasien: pd.DataFrame, kolom: str) -> pd.DataFrame:
 
 
 def main():
+    gaya_dashboard()
     banner()
     st.title("Faktor yang berhubungan dengan status Diabetes Mellitus")
     st.caption(
@@ -71,17 +72,13 @@ def main():
 
     st.subheader(f"Distribusi {pilihan}")
     fig = px.bar(
-        ringkasan,
-        x="Proporsi",
-        y=kolom,
-        color="status",
-        orientation="h",
-        barmode="group",
-        text=ringkasan["Proporsi"].map(lambda nilai: f"{nilai:.1f}%"),
+        ringkasan, x="Proporsi", y=kolom, color="status", orientation="h", barmode="group",
+        text=ringkasan["Proporsi"].map(lambda value: f"{value:.1f}%"),
         color_discrete_map=WARNA,
         labels={kolom: pilihan, "Proporsi": "Proporsi dalam status (%)", "status": "Status"},
     )
-    fig.update_layout(xaxis_ticksuffix="%", legend_title_text="Status")
+    fig.update_layout(xaxis_ticksuffix="%", legend_title_text="Status", title=f"Proporsi kategori: {pilihan}")
+    fig = gaya_grafik(fig, height=max(360, 44 * len(ringkasan) + 100))
     st.plotly_chart(fig, use_container_width=True)
 
     tabel = ringkasan.copy()
@@ -92,6 +89,12 @@ def main():
         hide_index=True,
         use_container_width=True,
     )
+    dominan = ringkasan.loc[ringkasan.groupby("status")["Proporsi"].idxmax()]
+    cerita = " ".join(
+        f"Pada kelompok **{row['status']}**, kategori yang paling banyak tercatat adalah **{row[kolom]}** ({row['Proporsi']:.1f}%)."
+        for _, row in dominan.iterrows()
+    )
+    st.markdown(f"**Cara membaca hasil:** {cerita}")
     st.caption("Proporsi dihitung di dalam masing-masing status DM dan Non-DM setelah filter diterapkan.")
 
 
