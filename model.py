@@ -109,3 +109,101 @@ def kontribusi(model: dict, X_baris: pd.DataFrame, kelas: int | None = None) -> 
         idx = classes.index(kelas) if kelas in classes else len(classes) - 1
         weights = coefficients[idx]
     return pd.Series(z * weights, index=model["kolom"]).sort_values(key=lambda values: values.abs(), ascending=False)
+
+
+
+# ---------------------------------------------------------------------------
+# Klasifikasi tipe DM (Tipe 1 / Tipe 2 / Gestasional)
+# ---------------------------------------------------------------------------
+from sklearn.metrics import (  # noqa: E402
+    balanced_accuracy_score, confusion_matrix, f1_score,
+    precision_recall_fscore_support, roc_auc_score,
+)
+from sklearn.model_selection import StratifiedKFold, cross_val_predict  # noqa: E402
+
+KELAS_TIPE = ["Gestasional", "Tipe 1", "Tipe 2"]
+KOLOM_TIPE = [
+    "usia", "usia_onset", "durasi_dm", "imt", "lingkar_pinggang", "pria", "hamil",
+    "riw_gest", "keto", "oad", "fam", "hiper", "dislip", "hba1c", "glukosa",
+    "c_peptide", "antibodi",
+]
+LABEL_TIPE = {
+    "usia": "Usia saat ini", "usia_onset": "Usia saat pertama didiagnosis",
+    "durasi_dm": "Lama menderita DM", "imt": "IMT", "lingkar_pinggang": "Lingkar pinggang",
+    "pria": "Jenis kelamin laki-laki", "hamil": "Sedang hamil",
+    "riw_gest": "Riwayat DM gestasional", "keto": "Riwayat ketoasidosis",
+    "oad": "Memakai obat oral antidiabetik", "fam": "Riwayat keluarga DM",
+    "hiper": "Hipertensi", "dislip": "Dislipidemia", "hba1c": "HbA1c rata-rata",
+    "glukosa": "Glukosa rata-rata", "c_peptide": "C-peptide",
+    "antibodi": "Autoantibodi GAD positif",
+}
+SATUAN = {
+    "usia": "tahun", "usia_onset": "tahun", "durasi_dm": "tahun", "imt": "kg/m²",
+    "lingkar_pinggang": "cm", "hba1c": "%", "glukosa": "mg/dL", "c_peptide": "ng/mL",
+}
+
+
+def fitur_tipe(pasien: pd.DataFrame) -> pd.DataFrame:
+    """Bentuk 17 fitur klinis. Kode ICD-10, tipe_dm, dan terapi_insulin TIDAK dipakai (anti label leakage)."""
+    jk = _kolom(pasien, "jenis_kelamin").astype("string").str.strip().str.casefold()
+    pria = jk.isin({"l", "laki-laki", "laki laki", "pria", "male"}).astype(float)
+    perempuan = 1.0 - pria
+    hamil = _kolom(pasien, "status_kehamilan").astype("string").str.strip().str.casefold().eq("hamil").fillna(False)
+    gad = _kolom(pasien, "autoantibodi_gad").astype("string").str.strip().str.casefold()
+    usia = _numerik(pasien, "usia", "umur")
+    onset = _numerik(pasien, "usia_onset")
+    fitur = pd.DataFrame(index=pasien.index)
+    fitur["usia"] = usia
+    fitur["usia_onset"] = onset
+    fitur["durasi_dm"] = (usia - onset).clip(lower=0)
+    fitur["imt"] = _numerik(pasien, "imt")
+    fitur["lingkar_pinggang"] = _numerik(pasien, "lingkar_pinggang")
+    fitur["pria"] = pria
+    fitur["hamil"] = (hamil.astype(float) * perempuan)
+    fitur["riw_gest"] = _ya(_kolom(pasien, "riwayat_dm_gestasional")) * perempuan
+    fitur["keto"] = _ya(_kolom(pasien, "riwayat_ketoasidosis"))
+    fitur["oad"] = _ya(_kolom(pasien, "obat_oral_antidiabetik"))
+    fitur["fam"] = _ya(_kolom(pasien, "riwayat_keluarga_dm"))
+    fitur["hiper"] = _ya(_kolom(pasien, "hipertensi"))
+    fitur["dislip"] = _ya(_kolom(pasien, "dislipidemia"))
+    fitur["hba1c"] = _numerik(pasien, "hba1c_rata", "hba1c")
+    fitur["glukosa"] = _numerik(pasien, "glukosa_rata", "glukosa_rata_mgdl")
+    fitur["c_peptide"] = _numerik(pasien, "c_peptide")
+    # "Tidak diperiksa" dibiarkan kosong (NaN), bukan dianggap negatif.
+    fitur["antibodi"] = np.where(gad.eq("positif"), 1.0, np.where(gad.eq("negatif"), 0.0, np.nan))
+    return fitur[KOLOM_TIPE]
+
+
+def _pipeline_tipe() -> Pipeline:
+    return Pipeline([
+        ("imp", SimpleImputer(strategy="median", keep_empty_features=True)),
+        ("sc", StandardScaler()),
+        ("lr", LogisticRegression(C=1.0, class_weight="balanced", max_iter=3000)),
+    ])
+
+
+def latih_model_tipe(versi: int, pasien: pd.DataFrame) -> dict:
+    """Latih regresi logistik multinomial untuk tipe DM, dievaluasi dengan CV 5 lipatan (out-of-fold)."""
+    dm = pasien[pd.to_numeric(pasien.get("status_dm"), errors="coerce").eq(1)]
+    dm = dm[dm["tipe_dm"].isin(KELAS_TIPE)]
+    X, y = fitur_tipe(dm), dm["tipe_dm"].astype(str)
+    if y.value_counts().reindex(KELAS_TIPE).fillna(0).min() < 5:
+        raise ValueError("Setiap tipe DM memerlukan minimal 5 pasien untuk validasi silang 5 lipatan.")
+
+    pipe = _pipeline_tipe().fit(X, y)
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=7)
+    oof = cross_val_predict(_pipeline_tipe(), X, y, cv=cv, method="predict_proba")
+    kelas = list(pipe.classes_)
+    pred = np.array(kelas)[oof.argmax(axis=1)]
+
+    prec, rec, f1, sup = precision_recall_fscore_support(y, pred, labels=kelas, zero_division=0)
+    auc = [roc_auc_score((y == k).astype(int), oof[:, i]) for i, k in enumerate(kelas)]
+    metrik = pd.DataFrame({"Kelas": kelas, "Pasien": sup, "Precision": prec, "Recall": rec, "F1": f1, "AUC": auc})
+    cm = pd.DataFrame(confusion_matrix(y, pred, labels=kelas), index=kelas, columns=kelas)
+    koef = pd.DataFrame(pipe["lr"].coef_.T, index=KOLOM_TIPE, columns=kelas)
+    return {
+        "pipe": pipe, "kelas": kelas, "kolom": KOLOM_TIPE, "oof": oof, "metrik": metrik, "cm": cm,
+        "f1_makro": float(f1_score(y, pred, average="macro")),
+        "akurasi_seimbang": float(balanced_accuracy_score(y, pred)),
+        "n": int(len(y)), "koef": koef, "versi": versi,
+    }
