@@ -106,7 +106,9 @@ def _buat_data_demo():
 
 @st.cache_data(show_spinner=False)
 def muat_mentah():
-    path = _path("dummy_dm_porsea_v2.csv")
+    path = _path("raw") / "dummy_dm_porsea_v2.csv"
+    if not path.exists():
+        path = _path("dummy_dm_porsea_v2.csv")
     if not path.exists():
         raise FileNotFoundError(f"Data belum tersedia: {path.name}")
     return pd.read_csv(path)
