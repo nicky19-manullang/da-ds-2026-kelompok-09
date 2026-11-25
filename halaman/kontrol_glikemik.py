@@ -1,5 +1,7 @@
+import numpy as np
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 from utils import angka, banner, filter_sidebar, muat_data, persen, versi_data
@@ -56,6 +58,8 @@ def ringkas_kontrol(pasien: pd.DataFrame) -> dict:
         "glukosa_median": float(glukosa.dropna().median()) if glukosa.notna().any() else None,
         "hba1c": hba1c.dropna(),
         "glukosa": glukosa.dropna(),
+        "hba1c_kolom": hba1c_kolom,
+        "glukosa_kolom": glukosa_kolom,
         "laboratorium": laboratorium,
         "karakteristik": karakteristik,
         "distribusi": distribusi,
@@ -158,6 +162,11 @@ def main():
             )
             fig.add_vline(x=7, line_dash="dash", line_color="#E4572E", annotation_text="Ambang 7%")
             st.plotly_chart(fig, use_container_width=True)
+            median_hba1c = lab_hba1c["HbA1c"].median()
+            st.caption(
+                f"Median HbA1c pada filter ini {median_hba1c:.1f}%; garis 7% menjadi "
+                "pembanding kontrol eksploratif, bukan diagnosis klinis."
+            )
     with col2:
         pilihan_glukosa = st.pills(
             "Filter status glukosa",
@@ -177,35 +186,85 @@ def main():
                 color_discrete_sequence=["#2E86AB"],
             )
             st.plotly_chart(fig, use_container_width=True)
+            median_glukosa = lab_glukosa["Glukosa"].median()
+            st.caption(
+                f"Median glukosa rata-rata pada filter ini {median_glukosa:.1f} mg/dL; "
+                "nilai ringkasan ini tidak dapat ditafsirkan sebagai ambang glukosa puasa atau sewaktu."
+            )
 
     st.subheader("Hubungan HbA1c dan glukosa")
-    pilihan_scatter = st.pills(
-        "Filter scatterplot",
-        options=["Semua", "Terkendali", "Tidak terkendali"],
-        default="Semua",
-        key="filter_scatter",
-    )
-    lab_scatter = lab if pilihan_scatter == "Semua" else lab[lab["Status kontrol"].eq(pilihan_scatter)]
+    lab_scatter = lab
+    if "terapi_insulin" in lab_scatter:
+        terapi = lab_scatter["terapi_insulin"].astype("string").str.strip()
+        terapi = terapi.mask(terapi.eq(""), pd.NA)
+        terapi = terapi.str.casefold().map({"ya": "Ya", "tidak": "Tidak"}).fillna(terapi)
+        terapi = terapi.fillna("Tidak tercatat")
+        pilihan_terapi = st.pills(
+            "Filter terapi insulin",
+            options=["Semua"] + sorted(terapi.unique().tolist()),
+            default="Semua",
+            key="filter_scatter_terapi",
+        )
+        if pilihan_terapi != "Semua":
+            lab_scatter = lab_scatter[terapi.eq(pilihan_terapi)]
+    else:
+        st.info("Kolom terapi insulin tidak tersedia; filter usia, jenis kelamin, dan periode dari sidebar tetap diterapkan.")
+
     berpasangan = lab_scatter.dropna(subset=["HbA1c", "Glukosa"])
     if len(berpasangan) < 2:
         st.info("Minimal dua pasien dengan HbA1c dan glukosa diperlukan untuk menampilkan hubungan.")
     else:
+        label_hba1c = "HbA1c rata-rata (%)" if ringkasan["hba1c_kolom"] == "hba1c_rata" else "HbA1c (%)"
+        label_glukosa = "Glukosa rata-rata (mg/dL)" if ringkasan["glukosa_kolom"] == "glukosa_rata" else "Glukosa (mg/dL)"
         fig = px.scatter(
             berpasangan,
             x="HbA1c",
             y="Glukosa",
-            color="Status kontrol",
-            opacity=0.75,
+            opacity=0.45,
+            color_discrete_sequence=["#667085"],
             labels={
-                "HbA1c": "HbA1c (%)",
-                "Glukosa": "Glukosa rata-rata (mg/dL)",
+                "HbA1c": label_hba1c,
+                "Glukosa": label_glukosa,
             },
         )
-        fig.add_hline(y=126, line_dash="dash", line_color="#E4572E", annotation_text="126 mg/dL")
-        fig.add_vline(x=7, line_dash="dash", line_color="#E4572E", annotation_text="Ambang 7%")
+        fig.update_traces(marker_size=7, marker_line_width=0)
+        x = berpasangan["HbA1c"].to_numpy()
+        y = berpasangan["Glukosa"].to_numpy()
+        if berpasangan["HbA1c"].nunique() > 1:
+            x_garis = np.linspace(x.min(), x.max(), 100)
+            gradien, intersep = np.polyfit(x, y, 1)
+            fig.add_trace(
+                go.Scatter(
+                    x=x_garis,
+                    y=gradien * x_garis + intersep,
+                    mode="lines",
+                    name="Tren linear",
+                    line={"color": "#344054", "width": 2},
+                )
+            )
+            if ringkasan["glukosa_kolom"] == "glukosa_rata":
+                fig.add_trace(
+                    go.Scatter(
+                        x=x_garis,
+                        y=28.7 * x_garis - 46.7,
+                        mode="lines",
+                        name="eAG dari HbA1c",
+                        line={"color": "#E4572E", "width": 2, "dash": "dash"},
+                    )
+                )
+        fig.update_layout(
+            xaxis_title=label_hba1c,
+            yaxis_title=label_glukosa,
+            legend_title_text="Garis acuan",
+        )
         st.plotly_chart(fig, use_container_width=True)
         korelasi = berpasangan["HbA1c"].corr(berpasangan["Glukosa"])
         st.caption(f"Koefisien korelasi Pearson pada pasien berpasangan: {korelasi:.3f}." if pd.notna(korelasi) else "Koefisien korelasi tidak dapat dihitung.")
+        st.caption(
+            "Garis tren merangkum arah pola pada data terpilih. Garis eAG memperkirakan "
+            "rerata glukosa dari HbA1c (28,7 × HbA1c − 46,7), bukan ambang diagnosis; "
+            "pola ini tidak membuktikan hubungan sebab-akibat."
+        )
 
     st.subheader("Status kontrol berdasarkan karakteristik")
     karakteristik = ringkasan["karakteristik"]
