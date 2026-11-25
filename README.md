@@ -6,7 +6,7 @@ Prototipe dashboard Streamlit untuk mengeksplorasi beban kunjungan, profil pasie
 
 - **Ringkasan:** KPI pasien unik dan kunjungan, prevalensi DM, tren tahunan/bulanan, dan sebaran tipe DM.
 - **Faktor Berhubungan:** analisis deskriptif proporsi faktor pasien menurut status DM dan Non-DM.
-- **Kontrol Glikemik:** KPI kelengkapan, histogram HbA1c/glukosa, hubungan keduanya, serta ringkasan menurut usia dan jenis kelamin pada pasien DM dengan filter lokal tiap visualisasi.
+- **Kontrol Glikemik:** KPI kelengkapan, histogram HbA1c/glukosa, hubungan keduanya dengan filter terapi insulin, serta ringkasan menurut usia dan jenis kelamin pada pasien DM.
 - **Profil Pasien:** disiapkan sebagai halaman pengembangan.
 - **Klasifikasi Tipe DM, Deteksi Pasien, Deteksi Pasien Manual:** kerangka fitur deteksi.
 - **Kualitas Data, Pertanyaan Penelitian:** kerangka halaman untuk pelaporan dan eksplorasi.
@@ -28,7 +28,7 @@ Tanpa kredensial Supabase, aplikasi berjalan pada mode demo lokal dengan data si
 ## Keterbatasan
 
 - CSV harus mengikuti skema yang diharapkan aplikasi; validasi memerlukan penyesuaian bila nama kolom sumber berbeda.
-- Halaman Profil Pasien dan Kontrol Glikemik masih berupa placeholder; analisis Faktor Berhubungan saat ini bersifat deskriptif.
+- Halaman Profil Pasien masih berupa placeholder; analisis Faktor Berhubungan saat ini bersifat deskriptif.
 - Klasifikasi dan analisis faktor bukan diagnosis medis atau bukti sebab-akibat.
 - Hasil bergantung pada kelengkapan, definisi, dan validasi data; pertumbuhan hitungan tidak otomatis berarti insidensi meningkat.
 - Fitur autentikasi memerlukan kredensial Supabase yang valid dan kebijakan akses sisi database.
