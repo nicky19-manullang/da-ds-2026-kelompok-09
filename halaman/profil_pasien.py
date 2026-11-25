@@ -286,38 +286,38 @@ def _banner() -> None:
 
 def _filter_sidebar(pasien: pd.DataFrame) -> pd.DataFrame:
     st.sidebar.header("Filter pasien")
-    st.sidebar.caption("Semua filter bersifat opsional. Biarkan kosong untuk menampilkan semua pasien.")
-    hasil = pasien
-
-    # Jenis kelamin — NaN ikut saat semua dipilih (konsisten dengan filter lain)
     jk_asli = list(pasien["jenis_kelamin"].dropna().unique())
     jk_label = sorted(LABEL_JK.get(x, x) for x in jk_asli)
-    pilih_jk = st.sidebar.multiselect(
-        "Jenis kelamin", jk_label, default=jk_label,
-        help="Pasien tanpa data jenis kelamin tetap ditampilkan bila semua pilihan dipilih.",
-    )
-    if set(pilih_jk) != set(jk_label):
+    usia = _urut_kategori("kelompok_usia", pasien["kelompok_usia"].dropna().unique())
+    tahun = sorted(pasien["tahun_kunjungan_pertama"].dropna().astype(int).unique())
+    with st.sidebar.form("filter_pasien_form", border=False):
+        pilih_jk = st.multiselect(
+            "Jenis kelamin", jk_label, key="profil_filter_jk", placeholder="Semua jenis kelamin",
+            help="Pasien tanpa data jenis kelamin tetap ditampilkan saat filter ini aktif.",
+        )
+        pilih_usia = st.multiselect(
+            "Kelompok usia", usia, key="profil_filter_usia", placeholder="Semua kelompok usia",
+            help="Pasien tanpa data kelompok usia tetap ditampilkan saat filter ini aktif.",
+        )
+        pilih_tahun = st.multiselect(
+            "Tahun kunjungan pertama", tahun, key="profil_filter_tahun", placeholder="Semua tahun",
+            help="Pasien tanpa data tahun kunjungan tetap ditampilkan saat filter ini aktif.",
+        )
+        st.form_submit_button("Terapkan filter", type="primary", use_container_width=True)
+
+    st.sidebar.caption("Pilih kategori lalu tekan Terapkan. Kosong berarti semua.")
+
+    hasil = pasien
+    if pilih_jk:
         cocok = hasil["jenis_kelamin"].replace(LABEL_JK).isin(pilih_jk)
         hasil = hasil[cocok | hasil["jenis_kelamin"].isna()]
-
-    # Kelompok usia — NaN ikut saat semua dipilih
-    usia = _urut_kategori("kelompok_usia", pasien["kelompok_usia"].dropna().unique())
-    pilih_usia = st.sidebar.multiselect(
-        "Kelompok usia", usia, default=usia,
-        help="Pasien tanpa data kelompok usia tetap ditampilkan bila semua pilihan dipilih.",
-    )
-    if set(pilih_usia) != set(usia):
+    if pilih_usia:
         hasil = hasil[hasil["kelompok_usia"].isin(pilih_usia) | hasil["kelompok_usia"].isna()]
-
-    # Tahun kunjungan pertama — NaN ikut saat semua dipilih
-    tahun = sorted(pasien["tahun_kunjungan_pertama"].dropna().astype(int).unique())
-    pilih_tahun = st.sidebar.multiselect(
-        "Tahun kunjungan pertama", tahun, default=tahun,
-        help="Pasien tanpa data tahun kunjungan tetap ditampilkan bila semua pilihan dipilih.",
-    )
-    if set(pilih_tahun) != set(tahun):
-        hasil = hasil[hasil["tahun_kunjungan_pertama"].isin(pilih_tahun)
-                      | hasil["tahun_kunjungan_pertama"].isna()]
+    if pilih_tahun:
+        hasil = hasil[
+            hasil["tahun_kunjungan_pertama"].isin(pilih_tahun)
+            | hasil["tahun_kunjungan_pertama"].isna()
+        ]
     return hasil
 
 

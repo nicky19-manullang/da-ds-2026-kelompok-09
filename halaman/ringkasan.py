@@ -74,8 +74,13 @@ def main():
         with c1:
             st.subheader("Pasien unik per tahun")
             fig = px.bar(annual, x="tahun", y="Pasien unik", color="status", barmode="group", text_auto=True,
-                         color_discrete_map=WARNA, labels={"tahun": "Tahun", "status": "Status"})
-            fig.update_layout(legend_title_text="Status", yaxis_title="Pasien unik", title="Perbandingan pasien unik")
+                         color_discrete_map=WARNA, labels={"tahun": "Tahun", "status": "Status", "Pasien unik": "Pasien unik"},
+                         hover_data={"tahun": False, "status": True, "Pasien unik": ":,.0f"})
+            fig.update_traces(textposition="outside", cliponaxis=False,
+                              hovertemplate="Tahun: %{x}<br>Status: %{fullData.name}<br>Pasien unik: %{y:,}<extra></extra>")
+            fig.update_layout(legend_title_text="Status", yaxis_title="Pasien unik", title="Perbandingan pasien unik",
+                              yaxis_range=[0, max(annual["Pasien unik"].max() * 1.18, 1)])
+            fig.update_yaxes(rangemode="tozero")
             fig = gaya_grafik(fig, height=380)
             st.plotly_chart(fig, use_container_width=True)
         with c2:
@@ -84,6 +89,12 @@ def main():
                           color_discrete_map=WARNA, labels={"bulan": "Bulan", "status": "Status"})
             fig.update_layout(legend_title_text="Status", yaxis_title="Jumlah kunjungan", title="Beban kunjungan bulanan")
             fig.update_traces(line={"width": 2.5}, marker={"size": 6})
+            for year in sorted(monthly["bulan"].dt.year.dropna().unique()):
+                if year > monthly["bulan"].dt.year.min():
+                    fig.add_vline(x=pd.Timestamp(year=int(year), month=1, day=1), line_dash="dash",
+                                  line_color="#8A8F98", line_width=1,
+                                  annotation_text=str(year), annotation_position="top")
+            fig.update_traces(hovertemplate="Bulan: %{x|%B %Y}<br>Status: %{fullData.name}<br>Kunjungan: %{y:,}<extra></extra>")
             fig = gaya_grafik(fig, height=380)
             st.plotly_chart(fig, use_container_width=True)
 
@@ -108,14 +119,20 @@ def main():
         )
     st.subheader("Tipe diabetes pada pasien DM")
     counts = s["tipe_dm"].reindex(URUTAN_TIPE).dropna().rename_axis("Tipe").reset_index(name="Pasien")
+    counts = counts.sort_values("Pasien", ascending=True)
     if not counts.empty:
         counts["Label"] = counts.apply(lambda r: f"{angka(r.Pasien)} ({persen(_share(r.Pasien, s['n_dm']), 1)})", axis=1)
         fig = px.bar(
             counts, x="Pasien", y="Tipe", orientation="h", text="Label", color="Tipe",
-            color_discrete_map=WARNA_TIPE, category_orders={"Tipe": URUTAN_TIPE},
-            labels={"Pasien": "Pasien unik"},
+            color_discrete_map=WARNA_TIPE,
+            labels={"Pasien": "Pasien unik", "Tipe": "Tipe DM"},
         )
+        fig.update_traces(textposition="outside", cliponaxis=False,
+                          hovertemplate="Tipe: %{y}<br>Pasien unik: %{x:,}<br>Proporsi: %{customdata}<extra></extra>",
+                          customdata=counts["Label"])
         fig.update_layout(showlegend=False, yaxis_title="", title="Komposisi tipe DM")
+        fig.update_yaxes(autorange="reversed")
+        fig.update_xaxes(rangemode="tozero", range=[0, max(counts["Pasien"].max() * 1.28, 1)])
         fig = gaya_grafik(fig, height=340)
         st.plotly_chart(fig, use_container_width=True)
     else:

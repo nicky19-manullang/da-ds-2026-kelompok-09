@@ -150,35 +150,40 @@ def muat_laporan():
 def filter_sidebar(pasien, kunjungan):
     st.sidebar.subheader("Filter analisis")
     tahun_tersedia = sorted(kunjungan["tanggal_kunjungan"].dropna().dt.year.unique().tolist())
-    tahun_pilih = st.sidebar.multiselect("Tahun kunjungan", options=tahun_tersedia or TAHUN, default=tahun_tersedia or TAHUN)
     jk_col = "jenis_kelamin_label" if "jenis_kelamin_label" in pasien else "jenis_kelamin"
     jk_options = sorted(pasien[jk_col].dropna().unique().tolist())
-    jk_pilih = st.sidebar.multiselect("Jenis kelamin", jk_options, default=jk_options)
     usia_col = "kelompok_usia" if "kelompok_usia" in pasien else ("kelompok_umur" if "kelompok_umur" in pasien else None)
     usia_options = [u for u in URUTAN_USIA if usia_col and u in set(pasien[usia_col].dropna())]
     if usia_col:
         usia_options += [u for u in sorted(pasien[usia_col].dropna().unique()) if u not in usia_options]
-    usia_pilih = st.sidebar.multiselect("Kelompok usia", usia_options, default=usia_options)
-    st.sidebar.caption("Filter tahun diterapkan ke kunjungan; pasien dihitung unik jika memiliki kunjungan pada pilihan aktif.")
+
+    with st.sidebar.form("filter_analisis_form", border=False):
+        tahun_pilih = st.multiselect(
+            "Tahun kunjungan", options=tahun_tersedia or TAHUN,
+            key="analisis_filter_tahun", placeholder="Semua tahun",
+        )
+        jk_pilih = st.multiselect(
+            "Jenis kelamin", jk_options,
+            key="analisis_filter_jk", placeholder="Semua jenis kelamin",
+        )
+        usia_pilih = st.multiselect(
+            "Kelompok usia", usia_options,
+            key="analisis_filter_usia", placeholder="Semua kelompok usia",
+        )
+        st.form_submit_button("Terapkan filter", type="primary", use_container_width=True)
+    st.sidebar.caption("Pilih kategori lalu tekan Terapkan. Kosong berarti semua.")
 
     k = kunjungan.copy()
     if tahun_pilih:
         k = k[k["tanggal_kunjungan"].dt.year.isin(tahun_pilih)]
-    else:
-        k = k.iloc[0:0]
     patient_key = "id_pasien" if "id_pasien" in pasien else "patient_id"
     visit_key = "id_pasien" if "id_pasien" in k else "patient_id"
     ids = set(k[visit_key].dropna()) if visit_key in k else set()
     p = pasien[pasien[patient_key].isin(ids)] if patient_key in pasien else pasien.iloc[0:0]
     if jk_pilih:
         p = p[p[jk_col].isin(jk_pilih)]
-    else:
-        p = p.iloc[0:0]
-    if usia_col:
-        if usia_pilih:
-            p = p[p[usia_col].isin(usia_pilih)]
-        else:
-            p = p.iloc[0:0]
+    if usia_col and usia_pilih:
+        p = p[p[usia_col].isin(usia_pilih)]
     active_ids = set(p[patient_key].dropna()) if patient_key in p else set()
     if visit_key in k:
         k = k[k[visit_key].isin(active_ids)]
