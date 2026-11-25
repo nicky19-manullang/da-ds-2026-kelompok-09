@@ -34,6 +34,30 @@ def ringkas_faktor(pasien: pd.DataFrame, kolom: str) -> pd.DataFrame:
     return ringkasan
 
 
+def _nilai_faktor(nilai: pd.Series) -> pd.Series:
+    return (
+        nilai.astype("string")
+        .fillna("Tidak tercatat")
+        .str.strip()
+        .replace("", "Tidak tercatat")
+    )
+
+
+def terapkan_filter_faktor(
+    pasien: pd.DataFrame,
+    pilihan_status: list[str],
+    pilihan_faktor: dict[str, list[str]],
+) -> pd.DataFrame:
+    """Terapkan filter gabungan status dan kategori faktor pada pasien."""
+    hasil = pasien[pasien["status"].isin(pilihan_status)]
+    for kolom, nilai_pilih in pilihan_faktor.items():
+        nilai = _nilai_faktor(hasil[kolom])
+        semua_nilai = set(_nilai_faktor(pasien[kolom]).unique())
+        if set(nilai_pilih) != semua_nilai:
+            hasil = hasil[nilai.isin(nilai_pilih)]
+    return hasil
+
+
 def main():
     banner()
     st.title("Faktor yang berhubungan dengan status Diabetes Mellitus")
@@ -56,17 +80,43 @@ def main():
         st.warning("Kolom status atau kolom faktor yang dibutuhkan belum tersedia pada data.")
         return
 
+    with st.expander("Filter faktor (opsional)", expanded=False):
+        st.caption(
+            "Filter dari faktor yang berbeda digabungkan (AND). "
+            "Beberapa kategori dalam satu faktor digabungkan (OR)."
+        )
+        status_options = sorted(pasien["status"].dropna().astype(str).unique())
+        status_pilih = st.multiselect(
+            "Status diabetes",
+            options=status_options,
+            default=status_options,
+            key="faktor_status_filter",
+        )
+        pilihan_faktor = {}
+        kolom_filter = st.columns(2)
+        for indeks, (label, kolom) in enumerate(faktor_tersedia.items()):
+            options = sorted(_nilai_faktor(pasien[kolom]).unique().tolist())
+            with kolom_filter[indeks % 2]:
+                pilihan_faktor[kolom] = st.multiselect(
+                    label,
+                    options=options,
+                    default=options,
+                    key=f"faktor_filter_{kolom}",
+                )
+
+    pasien_terpilih = terapkan_filter_faktor(pasien, status_pilih, pilihan_faktor)
+
     st.subheader("Ringkasan data terpilih")
     metrik = st.columns(3)
-    metrik[0].metric("Pasien dianalisis", angka(len(pasien)))
-    metrik[1].metric("Pasien DM", angka((pasien["status"] == "DM").sum()))
+    metrik[0].metric("Pasien dianalisis", angka(len(pasien_terpilih)))
+    metrik[1].metric("Pasien DM", angka((pasien_terpilih["status"] == "DM").sum()))
     metrik[2].metric("Faktor tersedia", angka(len(faktor_tersedia)))
 
-    pilihan = st.selectbox("Pilih faktor", list(faktor_tersedia))
+    pilihan = st.selectbox("Faktor untuk ditampilkan", list(faktor_tersedia))
     kolom = faktor_tersedia[pilihan]
-    ringkasan = ringkas_faktor(pasien, kolom)
+    ringkasan = ringkas_faktor(pasien_terpilih, kolom)
     if ringkasan.empty:
-        st.info("Tidak ada nilai tercatat untuk faktor ini pada filter yang dipilih.")
+        st.info("Tidak ada pasien yang sesuai dengan filter yang dipilih.")
         return
 
     st.subheader(f"Distribusi {pilihan}")
@@ -95,4 +145,5 @@ def main():
     st.caption("Proporsi dihitung di dalam masing-masing status DM dan Non-DM setelah filter diterapkan.")
 
 
-main()
+if __name__ == "__main__":
+    main()
