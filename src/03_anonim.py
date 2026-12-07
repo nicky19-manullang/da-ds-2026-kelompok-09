@@ -1,5 +1,5 @@
 """
-03_anonim.py - Tahap 03: anonimisasi. Hasilnya AMAN dibagikan ke anggota tim lain.
+03_anonim.py - Tahap 03: anonimisasi. Tinjau aturan berbagi sebelum membagikan hasil.
 
 Masukan : data/interim/02_bersih.csv
 Keluaran: data/interim/03_anon.csv                 
@@ -27,6 +27,7 @@ Cara pakai (dari folder induk proyek):
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -37,6 +38,7 @@ OUTPUT_DEFAULT = "data/interim/03_anon.csv"
 
 KOLOM_IDENTITAS = ["nama_pasien", "no_rm", "tgl_lahir"]
 KOLOM_UMUR_BOCOR = ["umur_teks", "umur_sumber", "umur_hitung"]
+KOLOM_WAJIB = ["id_pasien", *KOLOM_IDENTITAS]
 
 
 def main():
@@ -49,7 +51,31 @@ def main():
     if not path_in.exists():
         sys.exit(f"File tidak ditemukan: {path_in}. Jalankan 02_bersih.py dulu.")
 
-    df = pd.read_csv(path_in, dtype=str)
+    path_peta_id = path_out.with_name("03_peta_id_PRIBADI.csv")
+    path_peta_dpjp = path_out.with_name("03_peta_dpjp_PRIBADI.csv")
+    path_ringkasan = path_out.with_name("03_anon_ringkasan.txt")
+    keluaran = [path_out, path_peta_id, path_peta_dpjp, path_ringkasan]
+
+    def path_normal(path):
+        return os.path.normcase(str(path.resolve()))
+
+    if any(path_normal(path_in) == path_normal(path) for path in keluaran):
+        sys.exit("Output tahap 03 tidak boleh menimpa file input atau file pemetaan pribadi.")
+    if len({path_normal(path) for path in keluaran}) != len(keluaran):
+        sys.exit("Nama output tahap 03 bertabrakan dengan file pemetaan/ringkasan.")
+    if not path_out.name.startswith("03_"):
+        sys.exit("Nama output tahap 03 harus diawali '03_' agar tidak menimpa hasil tahap lain.")
+
+    df = pd.read_csv(path_in, dtype=str, encoding="utf-8-sig")
+    if df.empty:
+        sys.exit("Input tahap 02 kosong; file tahap 03 tidak dibuat.")
+    kolom_hilang = [c for c in KOLOM_WAJIB if c not in df.columns]
+    if kolom_hilang:
+        sys.exit("Kolom wajib tahap 02 tidak tersedia: " + ", ".join(kolom_hilang))
+    id_pasien = df["id_pasien"].astype("string").str.strip()
+    if id_pasien.isna().any() or id_pasien.eq("").any():
+        sys.exit("Kolom id_pasien berisi nilai kosong; file tahap 03 tidak dibuat.")
+
     n_baris, n_pasien = len(df), df["id_pasien"].nunique()
 
     # --- peta pribadi (identitas asli samaran) ------------------------------------
@@ -89,8 +115,8 @@ def main():
     # --- simpan ---------------------------------------------------------------------------------
     path_out.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(path_out, index=False, encoding="utf-8-sig")
-    peta_id.to_csv(path_out.with_name("03_peta_id_PRIBADI.csv"), index=False, encoding="utf-8-sig")
-    peta_dpjp.to_csv(path_out.with_name("03_peta_dpjp_PRIBADI.csv"), index=False, encoding="utf-8-sig")
+    peta_id.to_csv(path_peta_id, index=False, encoding="utf-8-sig")
+    peta_dpjp.to_csv(path_peta_dpjp, index=False, encoding="utf-8-sig")
 
     baris = [
         "RINGKASAN TAHAP 03 - ANONIMISASI",
@@ -99,15 +125,15 @@ def main():
         f"Kolom        : {len(df.columns)}",
         f"Kolom dibuang: {', '.join(dibuang)}",
         f"Dokter DPJP diberi kode: {len(peta_dpjp)}",
-        "Pemeriksaan  : tidak ada kolom identitas, tidak ada teks bersamaran '*' -> LOLOS",
+        "Pemeriksaan teknis: kolom identitas/umur dibuang, tidak ada '*' -> LOLOS",
         "",
-        f"BOLEH dibagikan : {path_out}",
+        f"Output anonim (tinjau aturan berbagi sebelum dibagikan): {path_out}",
         f"JANGAN dibagikan: {path_out.with_name('03_peta_id_PRIBADI.csv')}",
         f"JANGAN dibagikan: {path_out.with_name('03_peta_dpjp_PRIBADI.csv')}",
     ]
     teks = "\n".join(baris)
     print(teks)
-    path_out.with_name("03_anon_ringkasan.txt").write_text(teks + "\n", encoding="utf-8")
+    path_ringkasan.write_text(teks + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
