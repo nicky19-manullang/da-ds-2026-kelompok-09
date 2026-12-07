@@ -1,7 +1,7 @@
 """Tahap 04: petakan teks diagnosis dan hasilkan tabel panjang serta flag kunjungan.
 
 Alur:
-  1. Buat data/raw/pemetaan_diagnosis.csv sebagai lembar kerja dari data anonim.
+  1. Buat docs/pemetaan_diagnosis.csv sebagai lembar kerja lokal dari data anonim.
   2. Isi kategori dan diagnosis_baku untuk setiap teks, lalu minta orang lain meninjau.
   3. Jalankan ulang skrip untuk menghasilkan file 04 di data/interim/.
 
@@ -21,7 +21,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 DIAGNOSIS_COLUMNS = [f"diagnosa_{i}" for i in range(1, 7)]
-MAPPING_PATH = ROOT / "data" / "raw" / "pemetaan_diagnosis.csv"
+MAPPING_PATH = ROOT / "docs" / "pemetaan_diagnosis.csv"
 MAPPING_DEFAULT = MAPPING_PATH
 OUTPUT_DIR = ROOT / "data" / "interim"
 OUTPUT_LONG = OUTPUT_DIR / "04_diagnosis_panjang.csv"
@@ -295,7 +295,7 @@ def main() -> None:
     parser.add_argument(
         "--mapping",
         default=str(MAPPING_DEFAULT),
-        help="CSV pemetaan diagnosis (default: data/raw/pemetaan_diagnosis.csv)",
+        help="CSV pemetaan diagnosis (default: docs/pemetaan_diagnosis.csv)",
     )
     parser.add_argument(
         "--buat-template",
@@ -360,7 +360,8 @@ def main() -> None:
         sys.exit(f"Pasien unik {patient_count}; diharapkan {args.expected_patients}.")
     if not mapping_path.exists():
         sys.exit(
-            f"Pemetaan belum ada: {mapping_path}. Buat template dengan --buat-template."
+            f"Pemetaan belum ada: {mapping_path}. Buat template dengan --buat-template "
+            "atau saran awal dengan --buat-saran."
         )
 
     try:
