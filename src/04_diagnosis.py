@@ -109,16 +109,24 @@ def suggest_canonical_labels(text: str) -> list[str]:
 
     if type_2:
         labels.add("DM TIPE 2")
-    elif has_diabetes and not insulin_dependent:
+    elif has_diabetes or insulin_dependent:
+        # Tipe DM tidak ditetapkan dari teks deskripsi kode ICD (mis. E10.0), jadi TIDAK SPESIFIK.
         labels.add("DM TIDAK SPESIFIK")
 
-    if re.search(r"\b(?:ULKUS|ULCUS|ULCER)\b", upper):
+    # Ulkus komplikasi DM saja. Tukak lambung dan luka tekan (dekubitus) bukan komplikasi DM.
+    if re.search(r"\b(?:ULKUS|ULCUS|ULCER)\b", upper) and not re.search(
+        r"GASTRIC|LAMBUNG|DUODEN|PEPTIC|DECUBITUS|DEKUBITUS|DIAKUBITUS|PRESSURE", upper
+    ):
         labels.add("ULKUS")
-    if re.search(r"\b(?:NEUROPATH\w*|NEUROPAT\w*|NEURPATI|NEUPAT|NEROPAT\w*|NERROPAT)\b", upper):
+    # NEUROPH?AT menangkap ejaan "NEUROPHATI". Neuropati dengan sebab lain dikecualikan.
+    if re.search(r"\b(?:NEUROPH?AT\w*|NEURPATI|NEUPAT|NEROPAT\w*|NERROPAT)\b", upper) and not re.search(
+        r"AMYLOID|PARANEOPLASTIC|HEREDOFAMILIAL", upper
+    ):
         labels.add("NEUROPATI")
     if re.search(r"\b(?:DN|NEFROPAT\w*|NEPHROPATH\w*)\b", upper):
         labels.add("NEFROPATI")
-    if re.search(r"\b(?:CKD|CHRONIC KIDNEY DISEASE)\b", upper):
+    # "SUSP CKD" (suspek) belum pasti, jadi tidak dihitung.
+    if re.search(r"\b(?:CKD|CHRONIC KIDNEY DISEASE)\b", upper) and not re.search(r"\bSUSP\w*\b", upper):
         labels.add("CKD")
     if re.search(r"\b(?:RETINOPAT\w*|RETINOPATH\w*)\b", upper):
         labels.add("RETINOPATI")
@@ -139,6 +147,7 @@ def suggest_canonical_labels(text: str) -> list[str]:
     if (
         re.search(r"\b(?:PJK|CAD)\b", upper)
         or "CORONARY ARTERY DISEASE" in upper
+        or re.search(r"\b(?:UNSTABLE ANGINA|ANGINA PECTORIS|MYOCARDIAL INFARCTION|STEMI|NSTEMI)\b", upper)
     ):
         labels.add("PJK")
 
