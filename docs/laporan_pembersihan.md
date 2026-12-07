@@ -83,3 +83,48 @@ Tipe DM berbeda pada **4** pasien.
 - Variabel numerik pasien memakai rata-rata (HbA1c maks dan glukosa maks memakai nilai tertinggi); variabel kategorik memakai modus. Hasil autoantibodi GAD mengutamakan hasil pemeriksaan.
 - Pasien berusia < 15 tahun diberi kelompok usia `<15` agar tidak kosong.
 - Rentang wajar selain IMT, lingkar pinggang, dan tekanan darah ditambahkan karena data memuat nilai placeholder (0 dan 9999).
+
+## Tahap 05 - Tabel per Pasien (2026-12-07)
+
+Sumber: `data/interim/04_kunjungan_flag.csv` (hasil Tahap 04 lokal).
+
+### Ringkasan sebelum dan sesudah
+
+| Ukuran | Sebelum (Tahap 04) | Sesudah (Tahap 05) |
+| --- | ---: | ---: |
+| Baris kunjungan | 5.258 | 5.258 |
+| Pasien unik | 1.024 | 1.024 |
+| Baris tabel pasien | - | 1.024 |
+| ID pasien ganda di tabel pasien | - | 0 |
+| Tanggal kunjungan unik per pasien (total) | - | 4.854 |
+
+Tabel `kunjungan_bersih.csv` mempertahankan seluruh 5.258 baris sumber dan menambahkan ringkasan pasien. Ada 404 baris kunjungan yang berbagi tanggal dengan baris lain untuk pasien yang sama; baris-baris tersebut tetap dipertahankan, tetapi tanggal hanya dihitung sekali pada `hari_kunjungan`.
+
+### Nilai kosong
+
+| Variabel/kelompok | Kosong sebelum | Kosong pada tabel pasien |
+| --- | ---: | ---: |
+| `id_pasien` | 0 | 0 |
+| `jk` | 0 | 0 |
+| `umur_tahun` / `umur_pertama` | 1 | 1 |
+| `umur_tidak_wajar` | 0 | 0 |
+| `layanan` / `Y2` | 0 | 0 |
+| `tgl_masuk` / `hari_kunjungan` | 0 | 0 |
+| Semua flag komplikasi/komorbid dan `Y1` | 0 | 0 |
+
+Satu pasien memiliki umur pertama kosong; pasien tersebut tetap disertakan dan kelompok umurnya `TIDAK DIKETAHUI`. Tidak ada nilai kosong pada `Y1` atau `Y2`.
+
+### Hasil variabel target
+
+| Variabel | Pasien bernilai 1 |
+| --- | ---: |
+| `Y1` (pernah memiliki komplikasi: ulkus, neuropati, retinopati, nefropati, atau CKD) | 323 |
+| `Y2` (pernah memiliki layanan rawat inap/RI) | 249 |
+
+### Keputusan dan keterbatasan
+
+- Umur pertama diambil dari baris dengan `tgl_masuk` paling awal; bila tanggal sama, urutan baris sumber menjadi pemutus. `jk` diambil dari kunjungan pertama; tidak ditemukan pasien dengan nilai `jk` yang berbeda antarkunjungan.
+- Terdapat 6 baris kunjungan dengan `umur_tidak_wajar=True`, mencakup 5 pasien. Semua pasien tetap dipertahankan; umur dikelompokkan menurut nilai umur, sedangkan flag pasien bernilai benar jika ada sedikitnya satu kunjungan yang ditandai tidak wajar.
+- Umur pertama kosong tidak diimputasi. Tabel pasien menandai kelompoknya `TIDAK DIKETAHUI`.
+- `jumlah_komorbid` menjumlahkan HT, CHF, PPOK, dan PJK. CKD adalah bagian dari `Y1` dan tidak dimasukkan sebagai faktor X.
+- `kunjungan_bersih.csv` mengulang nilai hasil pasien pada tiap baris kunjungan; observasi tersebut bukan pasien independen. Hasil agregasi mengikuti nilai flag Tahap 04 dan tidak memvalidasi ulang diagnosis.

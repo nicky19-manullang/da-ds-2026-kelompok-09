@@ -14,3 +14,13 @@
 - Saran kategori dibuat secara konservatif; diagnosis yang tidak jelas masuk `LAINNYA`. Kode ICD `E10.0` tidak digunakan untuk menentukan tipe DM.
 - Pemetaan harus ditinjau orang lain sebelum hasil tahap 04 dipakai sebagai temuan final.
 - Output tahap 04 disimpan terpisah di `data/interim/` dan tidak menimpa keluaran tahap sebelumnya.
+
+## Tahap 05 - Tabel per Pasien (2026-12-07)
+
+- Input Tahap 05 adalah `data/interim/04_kunjungan_flag.csv`; input Tahap 04 tidak diubah.
+- Kunjungan pertama ditentukan oleh `tgl_masuk` paling awal; jika tanggal sama, urutan baris input dipertahankan. Nilai `jk` diambil dari kunjungan pertama.
+- `Y1` bernilai 1 jika salah satu flag ulkus, neuropati, retinopati, nefropati, atau CKD pernah bernilai 1. CKD tidak menjadi faktor X.
+- `Y2` bernilai 1 jika pasien pernah memiliki layanan `RI`. HT, CHF, PPOK, dan PJK menjadi faktor X; `jumlah_komorbid` adalah jumlah flag tersebut yang pernah bernilai 1.
+- `hari_kunjungan` menghitung tanggal kunjungan unik per pasien, bukan jumlah baris.
+- Umur tidak wajar tidak mengeluarkan pasien: umur tetap dikelompokkan menurut nilai umur, dengan flag pasien bernilai benar jika sedikitnya satu kunjungan memiliki `umur_tidak_wajar=True`. Umur pertama kosong diberi kelompok `TIDAK DIKETAHUI`.
+- CSV hasil Tahap 05 tetap lokal dan tidak dimasukkan ke Git.
