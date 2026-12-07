@@ -8,7 +8,6 @@ venv/
 data/raw/*
 data/interim/*
 data/processed/*
-docs/pemetaan_diagnosis.csv
 !data/raw/.gitkeep
 !data/interim/.gitkeep
 !data/processed/.gitkeep
