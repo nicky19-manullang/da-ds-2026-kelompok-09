@@ -49,6 +49,15 @@ PATIENT_COLUMNS = [
     *COMORBID_FLAGS,
     "jumlah_komorbid",
     "hari_kunjungan",
+    # Kolom tambahan (Tahap 05b): komorbid hanya dari kunjungan rawat jalan.
+    # Kosong (NA) bila pasien tidak punya kunjungan rawat jalan, bukan 0.
+    "punya_rj",
+    "hari_rj",
+    "ht_rj",
+    "chf_rj",
+    "ppok_rj",
+    "pjk_rj",
+    "jumlah_komorbid_rj",
 ]
 
 
@@ -143,6 +152,12 @@ def aggregate_visits(
             label: int(group[source_column].max())
             for label, source_column in COMORBID_FLAGS.items()
         }
+        rj_group = group[group["_layanan_normal"].eq("RJ")]
+        has_rj = not rj_group.empty
+        comorbidities_rj = {
+            f"{label}_rj": (int(rj_group[source_column].max()) if has_rj else pd.NA)
+            for label, source_column in COMORBID_FLAGS.items()
+        }
         patient_rows.append(
             {
                 "id_pasien": patient_id,
@@ -157,11 +172,19 @@ def aggregate_visits(
                 "hari_kunjungan": int(
                     group["_tanggal_urut"].dt.normalize().nunique()
                 ),
+                "punya_rj": int(has_rj),
+                "hari_rj": int(rj_group["_tanggal_urut"].dt.normalize().nunique()),
+                **comorbidities_rj,
+                "jumlah_komorbid_rj": (
+                    sum(comorbidities_rj.values()) if has_rj else pd.NA
+                ),
             }
         )
 
     patients = pd.DataFrame(patient_rows, columns=PATIENT_COLUMNS)
     patients["umur_pertama"] = patients["umur_pertama"].astype("Int64")
+    for column in [c for c in PATIENT_COLUMNS if c.endswith("_rj") and c not in {"punya_rj", "hari_rj"}]:
+        patients[column] = patients[column].astype("Int64")
 
     visit_patient_columns = [
         column for column in PATIENT_COLUMNS if column not in {"id_pasien", "jk"}
@@ -241,6 +264,11 @@ def main() -> None:
         sys.exit("id_pasien ganda pada tabel pasien; output tidak dibuat.")
     if patients[["Y1", "Y2"]].isna().any().any():
         sys.exit("Y1/Y2 kosong pada tabel pasien; output tidak dibuat.")
+    rj_n = int(patients["punya_rj"].sum())
+    if rj_n != int(visits.loc[visits["layanan"].str.upper().eq("RJ"), "id_pasien"].nunique()):
+        sys.exit("punya_rj tidak cocok dengan pasien rawat jalan; output tidak dibuat.")
+    if patients.loc[patients["punya_rj"].eq(0), "ht_rj"].notna().any():
+        sys.exit("Komorbid RJ terisi untuk pasien tanpa RJ; output tidak dibuat.")
     if len(clean_visits) != len(visits):
         sys.exit("Jumlah kunjungan berubah; output tidak dibuat.")
 
@@ -254,7 +282,8 @@ def main() -> None:
         f"Y1=1: {int(patients['Y1'].sum())}; "
         f"Y2=1: {int(patients['Y2'].sum())}; "
         f"umur tidak wajar: {quality['umur_tidak_wajar_pasien']} pasien; "
-        f"umur pertama kosong: {quality['umur_pertama_kosong']}."
+        f"umur pertama kosong: {quality['umur_pertama_kosong']}; "
+        f"punya rawat jalan: {int(patients['punya_rj'].sum())}."
     )
     print(f"Output lokal: {patients_path}, {visits_path}")
 

@@ -27,6 +27,11 @@ halaman = st.navigation({
             title="Komorbid dan Komplikasi",
             icon=":material/health_and_safety:",
         ),
+        st.Page(
+            "halaman/faktor_berhubungan_penelitian.py",
+            title="Faktor yang Berhubungan",
+            icon=":material/analytics:",
+        ),
     ],
     "Prototipe lama (data simulasi)": [
         st.Page("halaman/ringkasan.py", title="Ringkasan", icon=":material/dashboard:"),

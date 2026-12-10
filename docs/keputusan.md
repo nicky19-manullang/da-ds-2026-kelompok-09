@@ -24,3 +24,8 @@
 - `hari_kunjungan` menghitung tanggal kunjungan unik per pasien, bukan jumlah baris.
 - Umur tidak wajar tidak mengeluarkan pasien: umur tetap dikelompokkan menurut nilai umur, dengan flag pasien bernilai benar jika sedikitnya satu kunjungan memiliki `umur_tidak_wajar=True`. Umur pertama kosong diberi kelompok `TIDAK DIKETAHUI`.
 - CSV hasil Tahap 05 tetap lokal dan tidak dimasukkan ke Git.
+
+## Tahap 06 - Faktor dan sensitivitas (2026-12-10)
+
+- Implementasi sementara menampilkan Y1 dan Y2 secara terpisah pada pasien dengan kunjungan rawat jalan; ini bukan persetujuan metodologis atas pilihan populasi atau eksklusi.
+- Belum ada definisi analisis sensitivitas yang disetujui dan dicatat. Sampai persetujuan tim dan pembimbing dicatat di dokumen ini, skenario sensitivitas tidak dihitung atau ditampilkan.
