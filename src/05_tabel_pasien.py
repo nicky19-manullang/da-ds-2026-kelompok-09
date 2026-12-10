@@ -187,7 +187,8 @@ def aggregate_visits(
         patients[column] = patients[column].astype("Int64")
 
     visit_patient_columns = [
-        column for column in PATIENT_COLUMNS if column not in {"id_pasien", "jk"}
+    column for column in PATIENT_COLUMNS
+    if column not in {"id_pasien", "jk"} and not column.endswith("_rj")
     ]
     visit_patient = patients[visit_patient_columns + ["id_pasien"]].rename(
         columns={"umur_tidak_wajar": "umur_tidak_wajar_pasien"}
