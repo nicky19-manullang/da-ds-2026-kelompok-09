@@ -1,24 +1,74 @@
-# Kamus Data (Draf)
+# Kamus Data Penelitian
 
-Lengkapi dokumen ini setelah menerima skema resmi dari pemilik data. Catat nama kolom sumber, tipe data, arti, format/kode yang valid, aturan nilai kosong, dan apakah kolom dapat mengidentifikasi pasien.
+Dokumen ini mendefinisikan kontrak data lokal untuk dashboard penelitian Y1/Y2. Sumber
+analisis adalah keluaran Tahap 05, bukan CSV dummy yang dipakai prototipe dashboard lama.
 
-| Kolom kanonis | Wajib | Tipe/format yang diharapkan | Catatan |
-|---|---:|---|---|
-| `patient_id` | Ya | String pseudonim | Jangan menyimpan nama, NIK, nomor rekam medis, alamat, atau kontak di dashboard. |
-| `visit_date` | Ya | Tanggal yang dapat dibaca pandas | Tetapkan zona waktu/periode penelitian jika relevan. |
-| `diagnosis` | Ya | String | Simpan nilai sumber; definisikan kode dan istilah diagnosis. |
-| `dm_type` | Tidak | Label/kode terverifikasi | Gunakan hanya jika ditetapkan/diturunkan melalui aturan klinis yang disetujui. |
-| `age` | Tidak | Angka tahun | Tentukan perlakuan usia tidak wajar atau hilang. |
-| `sex` | Tidak | Kategori sesuai sumber | Dokumentasikan semua kategori dan nilai tidak diketahui. |
+## Lokasi dan unit analisis
 
-## Aturan pemrosesan awal
+| Tabel | Lokasi lokal | Unit analisis |
+|---|---|---|
+| Pasien | `data/processed/pasien_bersih.csv` | Satu baris per `id_pasien` |
+| Kunjungan | `data/processed/kunjungan_bersih.csv` | Satu baris per kunjungan |
 
-- Header kolom diubah ke huruf kecil dan spasi menjadi garis bawah.
-- `patient_id`, `visit_date`, dan `diagnosis` diperlukan oleh pipeline.
-- Baris tanpa ID samaran, tanggal valid, atau diagnosis dihapus; tanggal tidak valid dianggap kosong.
-- Duplikat baris identik dihapus. Aturan deduplikasi berbasis kunjungan/pasien perlu disepakati, karena kunjungan berulang bisa sah.
-- Diagnosis dan tipe DM tidak dikoreksi secara klinis oleh pipeline. Mapping harus eksplisit dan tervalidasi.
+File data mentah dan hasil olahan tetap lokal serta tidak dimasukkan ke Git. Jalankan
+pipeline Tahap 01–05 untuk menghasilkan tabel analisis; loader dashboard tidak membuat,
+mengganti, atau mengimputasi file tersebut.
 
-## Mapping diagnosis
+## Kolom wajib tabel pasien
 
-Tambahkan mapping kode/teks sumber ke kategori keluaran di `src/dm_analysis/config.py` hanya setelah disahkan. Catat versi aturan, tanggal berlaku, dan pihak yang memvalidasi.
+| Kolom | Tipe/format | Arti dan aturan |
+|---|---|---|
+| `id_pasien` | String | ID samaran; wajib terisi dan unik pada tabel pasien |
+| `jk` | Kategori `L` / `P` | Jenis kelamin dari kunjungan pertama; wajib terisi |
+| `umur_pertama` | Integer atau kosong | Umur pada kunjungan paling awal |
+| `kelompok_umur_pertama` | Kategori/string | Kelompok umur pasien pada kunjungan pertama |
+| `umur_tidak_wajar` | Boolean | Penanda umur tidak wajar pada sedikitnya satu kunjungan |
+| `Y1` | Bilangan bulat 0/1 | Status riwayat komplikasi yang tercatat |
+| `Y2` | Bilangan bulat 0/1 | Status riwayat rawat inap yang tercatat |
+| `ht` | Bilangan bulat 0/1 | Pernah tercatat memiliki HT |
+| `chf` | Bilangan bulat 0/1 | Pernah tercatat memiliki CHF |
+| `ppok` | Bilangan bulat 0/1 | Pernah tercatat memiliki PPOK |
+| `pjk` | Bilangan bulat 0/1 | Pernah tercatat memiliki PJK |
+| `jumlah_komorbid` | Bilangan bulat | Jumlah flag HT, CHF, PPOK, dan PJK |
+| `hari_kunjungan` | Bilangan bulat | Jumlah tanggal kunjungan unik pasien |
+
+Umur dapat kosong; jangan menghapus pasien hanya karena umur tidak tersedia. Tabel pasien
+tidak boleh memiliki ID kosong atau ganda, dan target Y1/Y2 tidak boleh kosong.
+
+## Kolom wajib tabel kunjungan
+
+| Kolom | Tipe/format | Arti dan aturan |
+|---|---|---|
+| `id_pasien` | String | ID samaran yang harus ada pada tabel pasien |
+| `layanan` | Kategori `RJ` / `RI` | Jenis layanan; wajib terisi |
+| `tgl_masuk` | Tanggal | Tanggal kunjungan/masuk; wajib dapat diparse |
+
+Kolom berikut tersedia pada keluaran Tahap 05 dan dapat dipakai fitur terkait bila masih
+ada pada input aktual: `poli`, `unit`, `lama_rawat_hari`, `status_keluar`, `Y1`, `Y2`,
+serta flag diagnosis dan komorbid. Loader inti tidak mensyaratkan kolom opsional ini.
+
+## Definisi target dan faktor
+
+- **Y1:** 1 bila pasien pernah memiliki flag ulkus, neuropati, retinopati, nefropati, atau
+  CKD; selain itu 0.
+- **Y2:** 1 bila pasien pernah memiliki layanan `RI`; selain itu 0.
+- `ht`, `chf`, `ppok`, dan `pjk` adalah komorbid/faktor yang digunakan pada analisis.
+  CKD merupakan bagian definisi Y1, bukan bagian `jumlah_komorbid`.
+- Target menunjukkan **status riwayat yang tercatat dalam periode data**, bukan kejadian
+  baru atau risiko masa depan.
+
+Definisi tersebut mengikuti `docs/keputusan.md`. Perubahan definisi memerlukan persetujuan
+tim/pembimbing dan catatan keputusan baru sebelum dipakai pada kode atau laporan.
+
+## Validasi loader
+
+Loader penelitian harus:
+
+- menolak file yang tidak tersedia atau tabel kosong dan tidak menggantinya dengan data
+  demo;
+- memvalidasi kolom wajib, ID pasien, nilai Y1/Y2 0/1, kategori layanan, dan tanggal;
+- menolak baris kunjungan yang merujuk ke ID pasien yang tidak ada pada tabel pasien;
+- mengembalikan tabel pasien dan kunjungan tanpa mengubah file sumber.
+
+Loader tidak menentukan validitas klinis diagnosis, tidak mengubah definisi target, dan
+tidak menampilkan baris pasien pada output dokumentasi.

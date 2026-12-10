@@ -8,6 +8,25 @@ import pandas as pd
 import streamlit as st
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
+PROCESSED_DATA_DIR = DATA_DIR / "processed"
+RESEARCH_PATIENTS_PATH = PROCESSED_DATA_DIR / "pasien_bersih.csv"
+RESEARCH_VISITS_PATH = PROCESSED_DATA_DIR / "kunjungan_bersih.csv"
+RESEARCH_PATIENT_REQUIRED_COLUMNS = [
+    "id_pasien",
+    "jk",
+    "umur_pertama",
+    "kelompok_umur_pertama",
+    "umur_tidak_wajar",
+    "Y1",
+    "Y2",
+    "ht",
+    "chf",
+    "ppok",
+    "pjk",
+    "jumlah_komorbid",
+    "hari_kunjungan",
+]
+RESEARCH_VISIT_REQUIRED_COLUMNS = ["id_pasien", "layanan", "tgl_masuk"]
 WARNA = {"DM": "#E4572E", "Non-DM": "#2E86AB"}
 WARNA_TIPE = {
     "Tipe 2": "#E4572E", "Tipe 1": "#F2A541", "Gestasional": "#8E6BBF",
@@ -97,6 +116,98 @@ def muat_data(_versi: int | None = None):
     if "tanggal_kunjungan" not in kunjungan:
         raise ValueError("dm_kunjungan_bersih.csv harus memiliki kolom tanggal_kunjungan.")
     kunjungan["tanggal_kunjungan"] = pd.to_datetime(kunjungan["tanggal_kunjungan"], errors="coerce")
+    return pasien, kunjungan
+
+
+def muat_data_penelitian(
+    pasien_path: str | Path = RESEARCH_PATIENTS_PATH,
+    kunjungan_path: str | Path = RESEARCH_VISITS_PATH,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Muat dan validasi tabel analisis pasien/kunjungan Tahap 05 tanpa fallback demo."""
+    pasien_path = Path(pasien_path)
+    kunjungan_path = Path(kunjungan_path)
+    missing_files = [
+        str(path) for path in (pasien_path, kunjungan_path) if not path.is_file()
+    ]
+    if missing_files:
+        raise FileNotFoundError(
+            "Data penelitian Tahap 05 belum lengkap: " + ", ".join(missing_files)
+        )
+
+    try:
+        pasien = pd.read_csv(pasien_path, dtype={"id_pasien": "string"})
+        kunjungan = pd.read_csv(kunjungan_path, dtype={"id_pasien": "string"})
+    except (OSError, pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as exc:
+        raise ValueError(f"Gagal membaca data penelitian Tahap 05: {exc}") from exc
+
+    missing_patient_columns = [
+        column
+        for column in RESEARCH_PATIENT_REQUIRED_COLUMNS
+        if column not in pasien.columns
+    ]
+    missing_visit_columns = [
+        column
+        for column in RESEARCH_VISIT_REQUIRED_COLUMNS
+        if column not in kunjungan.columns
+    ]
+    if missing_patient_columns or missing_visit_columns:
+        details = []
+        if missing_patient_columns:
+            details.append(
+                "tabel pasien: " + ", ".join(missing_patient_columns)
+            )
+        if missing_visit_columns:
+            details.append(
+                "tabel kunjungan: " + ", ".join(missing_visit_columns)
+            )
+        raise ValueError("Kolom wajib data penelitian tidak tersedia (" + "; ".join(details) + ").")
+    if pasien.empty or kunjungan.empty:
+        raise ValueError("Tabel pasien dan kunjungan penelitian tidak boleh kosong.")
+
+    pasien["id_pasien"] = pasien["id_pasien"].astype("string").str.strip()
+    kunjungan["id_pasien"] = kunjungan["id_pasien"].astype("string").str.strip()
+    if pasien["id_pasien"].isna().any() or pasien["id_pasien"].eq("").any():
+        raise ValueError("Tabel pasien memiliki id_pasien kosong.")
+    if pasien["id_pasien"].duplicated().any():
+        raise ValueError("Tabel pasien harus memiliki satu baris per id_pasien.")
+    if kunjungan["id_pasien"].isna().any() or kunjungan["id_pasien"].eq("").any():
+        raise ValueError("Tabel kunjungan memiliki id_pasien kosong.")
+
+    for column in ("Y1", "Y2"):
+        parsed = pd.to_numeric(pasien[column], errors="coerce")
+        if parsed.isna().any() or not parsed.isin([0, 1]).all():
+            raise ValueError(f"Kolom {column} harus berisi nilai 0 atau 1 tanpa kosong.")
+        pasien[column] = parsed.astype("int8")
+
+    pasien["jk"] = pasien["jk"].astype("string").str.strip().str.upper()
+    if pasien["jk"].isna().any() or pasien["jk"].eq("").any():
+        raise ValueError("Kolom jk pada tabel pasien berisi nilai kosong.")
+    invalid_gender = sorted(set(pasien["jk"].dropna()) - {"L", "P"})
+    if invalid_gender:
+        raise ValueError("Kolom jk hanya boleh berisi L atau P: " + ", ".join(invalid_gender))
+
+    kunjungan["layanan"] = kunjungan["layanan"].astype("string").str.strip().str.upper()
+    invalid_services = sorted(set(kunjungan["layanan"].dropna()) - {"RJ", "RI"})
+    if kunjungan["layanan"].isna().any() or kunjungan["layanan"].eq("").any():
+        raise ValueError("Kolom layanan pada tabel kunjungan berisi nilai kosong.")
+    if invalid_services:
+        raise ValueError("Kolom layanan hanya boleh berisi RJ atau RI: " + ", ".join(invalid_services))
+
+    kunjungan["tgl_masuk"] = pd.to_datetime(kunjungan["tgl_masuk"], errors="coerce")
+    invalid_dates = int(kunjungan["tgl_masuk"].isna().sum())
+    if invalid_dates:
+        raise ValueError(
+            f"Kolom tgl_masuk kosong atau tidak valid pada {invalid_dates} kunjungan."
+        )
+
+    patient_ids = set(pasien["id_pasien"])
+    orphan_visits = ~kunjungan["id_pasien"].isin(patient_ids)
+    if orphan_visits.any():
+        raise ValueError(
+            f"Terdapat {int(orphan_visits.sum())} kunjungan dengan id_pasien "
+            "yang tidak ada pada tabel pasien."
+        )
+
     return pasien, kunjungan
 
 

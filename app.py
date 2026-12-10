@@ -5,18 +5,22 @@ from streamlit_auth import init_supabase, require_login
 st.set_page_config(page_title="DM RSUD Porsea", page_icon=":material/monitoring:", layout="wide")
 init_supabase()
 halaman = st.navigation({
-    "Analisis": [
-        st.Page("halaman/ringkasan.py", title="Ringkasan", icon=":material/dashboard:", default=True),
+    "Penelitian": [
+        st.Page(
+            "halaman/kesiapan_data.py",
+            title="Kesiapan Data Y1/Y2",
+            icon=":material/fact_check:",
+            default=True,
+        ),
+    ],
+    "Prototipe lama (data simulasi)": [
+        st.Page("halaman/ringkasan.py", title="Ringkasan", icon=":material/dashboard:"),
         st.Page("halaman/profil_pasien.py", title="Profil Pasien", icon=":material/groups:"),
         st.Page("halaman/faktor_berhubungan.py", title="Faktor Berhubungan", icon=":material/analytics:"),
         st.Page("halaman/kontrol_glikemik.py", title="Kontrol Glikemik", icon=":material/bloodtype:"),
-    ],
-    "Deteksi": [
         st.Page("halaman/klasifikasi_tipe.py", title="Klasifikasi Tipe DM", icon=":material/category:"),
         st.Page("halaman/deteksi_pasien.py", title="Deteksi Pasien", icon=":material/person_search:"),
         st.Page("halaman/deteksi_manual.py", title="Deteksi Pasien Manual", icon=":material/edit_note:"),
-    ],
-    "Data dan penelitian": [
         st.Page("halaman/kualitas_data.py", title="Kualitas Data", icon=":material/fact_check:"),
         st.Page("halaman/pertanyaan_penelitian.py", title="Pertanyaan Penelitian", icon=":material/help:"),
     ],
