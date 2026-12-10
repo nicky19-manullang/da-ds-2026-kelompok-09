@@ -46,6 +46,10 @@ tidak boleh memiliki ID kosong atau ganda, dan target Y1/Y2 tidak boleh kosong.
 Kolom berikut tersedia pada keluaran Tahap 05 dan dapat dipakai fitur terkait bila masih
 ada pada input aktual: `poli`, `unit`, `lama_rawat_hari`, `status_keluar`, `Y1`, `Y2`,
 serta flag diagnosis dan komorbid. Loader inti tidak mensyaratkan kolom opsional ini.
+Dashboard deskriptif memakai `ada_ulkus`, `ada_neuropati`, `ada_retinopati`,
+`ada_nefropati`, dan `ada_ckd` pada tabel kunjungan untuk menghitung pasien dengan
+masing-masing status riwayat komplikasi; bila suatu kolom tidak tersedia, halaman
+menjelaskannya dan tidak menghitungnya dari Y1 sebagai pengganti.
 
 ## Definisi target dan faktor
 
@@ -56,6 +60,9 @@ serta flag diagnosis dan komorbid. Loader inti tidak mensyaratkan kolom opsional
   CKD merupakan bagian definisi Y1, bukan bagian `jumlah_komorbid`.
 - Target menunjukkan **status riwayat yang tercatat dalam periode data**, bukan kejadian
   baru atau risiko masa depan.
+- Filter layanan pada dashboard deskriptif hanya memengaruhi metrik dan grafik kunjungan
+  yang menyatakan layanan terpilih. Pasien unik dan persentase Y1/Y2 tetap dihitung dari
+  seluruh tabel pasien, sehingga pemilihan RJ saja tidak mengubah interpretasi Y2.
 
 Definisi tersebut mengikuti `docs/keputusan.md`. Perubahan definisi memerlukan persetujuan
 tim/pembimbing dan catatan keputusan baru sebelum dipakai pada kode atau laporan.
