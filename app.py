@@ -12,6 +12,21 @@ halaman = st.navigation({
             icon=":material/fact_check:",
             default=True,
         ),
+        st.Page(
+            "halaman/ringkasan_deskriptif.py",
+            title="Ringkasan Deskriptif",
+            icon=":material/dashboard:",
+        ),
+        st.Page(
+            "halaman/profil_pasien_penelitian.py",
+            title="Profil Pasien Penelitian",
+            icon=":material/groups:",
+        ),
+        st.Page(
+            "halaman/komorbid_komplikasi.py",
+            title="Komorbid dan Komplikasi",
+            icon=":material/health_and_safety:",
+        ),
     ],
     "Prototipe lama (data simulasi)": [
         st.Page("halaman/ringkasan.py", title="Ringkasan", icon=":material/dashboard:"),
