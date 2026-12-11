@@ -122,6 +122,7 @@ def _location_chart(visits: pd.DataFrame, column: str) -> None:
 def main():
     gaya_dashboard()
     st.title("Profil Pasien Penelitian")
+    st.caption("Data berasal dari register satu rumah sakit (RSUD Porsea) dan menunjukkan status riwayat yang tercatat.")
     st.caption("Demografi memakai satu baris per pasien; kunjungan dan lokasi memakai baris kunjungan. Y1/Y2 adalah status riwayat tercatat, bukan sebab-akibat.")
     try:
         pasien, kunjungan = muat_data_penelitian()
