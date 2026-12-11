@@ -32,6 +32,22 @@ halaman = st.navigation({
             title="Faktor yang Berhubungan",
             icon=":material/analytics:",
         ),
+        st.Page(
+            "halaman/kualitas_data_penelitian.py",
+            title="Kualitas Data",
+            icon=":material/rule:",
+        ),
+    ],
+    "Prototipe lama (data simulasi)": [
+        st.Page("halaman/ringkasan.py", title="Ringkasan", icon=":material/dashboard:"),
+        st.Page("halaman/profil_pasien.py", title="Profil Pasien", icon=":material/groups:"),
+        st.Page("halaman/faktor_berhubungan.py", title="Faktor Berhubungan", icon=":material/analytics:"),
+        st.Page("halaman/kontrol_glikemik.py", title="Kontrol Glikemik", icon=":material/bloodtype:"),
+        st.Page("halaman/klasifikasi_tipe.py", title="Klasifikasi Tipe DM", icon=":material/category:"),
+        st.Page("halaman/deteksi_pasien.py", title="Deteksi Pasien", icon=":material/person_search:"),
+        st.Page("halaman/deteksi_manual.py", title="Deteksi Pasien Manual", icon=":material/edit_note:"),
+        st.Page("halaman/kualitas_data.py", title="Kualitas Data", icon=":material/fact_check:"),
+        st.Page("halaman/pertanyaan_penelitian.py", title="Pertanyaan Penelitian", icon=":material/help:"),
     ],
 })
 if not require_login():
