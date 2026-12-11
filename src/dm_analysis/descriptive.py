@@ -179,3 +179,15 @@ def location_visit_counts(
         .rename_axis("lokasi")
         .reset_index(name="jumlah_kunjungan")
     )
+
+
+def profile_visit_counts(visits: pd.DataFrame, column: str) -> pd.DataFrame | None:
+    """Count visits by location, retaining missing values and adding row percentages."""
+    counts = location_visit_counts(visits, column)
+    if counts is None:
+        return None
+    total = int(counts["jumlah_kunjungan"].sum())
+    counts["persentase"] = (
+        100 * counts["jumlah_kunjungan"] / total if total else 0.0
+    )
+    return counts
