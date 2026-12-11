@@ -32,6 +32,11 @@ halaman = st.navigation({
             title="Faktor yang Berhubungan",
             icon=":material/analytics:",
         ),
+        st.Page(
+            "halaman/tentang_data_metode.py",
+            title="Tentang Data dan Metode",
+            icon=":material/info:",
+        ),
     ],
 })
 if not require_login():
