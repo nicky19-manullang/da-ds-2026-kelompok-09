@@ -1,446 +1,363 @@
-"""Halaman Profil Pasien - Dashboard DM RSUD Porsea.
+"""Halaman Profil pasien (Orang 2).
 
-Menampilkan:
-  1. Tabel karakteristik pasien DM vs Non-DM
-     - numerik: median (IQR), uji Mann-Whitney U
-     - kategorik: n (%), uji Chi-square (Fisher exact bila ekspektasi < 5 pada tabel 2x2)
-  2. Grafik prevalensi DM (% pasien DM, CI 95%) per kelompok usia dan kategori IMT (garis, kategori
-     berurutan) serta jenis kelamin dan status merokok (batang, kategori nominal).
+Sumber data (hanya data anonim):
+    data/processed/05_pasien_bersih.csv
+    data/processed/05_kunjungan_bersih.csv
 
-Sumber data: data/dm_pasien_bersih.csv (hasil `python bersihkan_data.py`).
-Halaman ini berdiri sendiri; fungsi analisis (`tabel_karakteristik`, `prevalensi_per_kelompok`)
-dapat dipindahkan ke analisis.py nanti tanpa perubahan.
+Halaman ini deskriptif: hanya menghitung dan meringkas, tanpa uji hipotesis
+atau pemodelan. Aturan bersama: kelompok dengan kurang dari 5 pasien tidak
+ditampilkan (disembunyikan atau digabung), dan tidak ada tabel data mentah.
 """
-from __future__ import annotations
+import math
 
-from pathlib import Path
-
-import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-from scipy.stats import chi2_contingency, fisher_exact, mannwhitneyu
-from streamlit.errors import StreamlitAPIException
-from utils import gaya_dashboard, gaya_grafik
 
-ROOT = Path(__file__).resolve().parents[1]
-FILE_PASIEN = ROOT / "data" / "dm_pasien_bersih.csv"
+# ------------------------------------------------------------------ konstanta
+PASIEN_CSV = "data/processed/05_pasien_bersih.csv"
+KUNJUNGAN_CSV = "data/processed/05_kunjungan_bersih.csv"
+JUMLAH_PASIEN, JUMLAH_KUNJUNGAN = 1024, 5258
+PASIEN_WAJIB = ["id_pasien", "jk", "umur_pertama", "kelompok_umur_pertama", "umur_tidak_wajar"]
+KUNJUNGAN_WAJIB = [
+    "id_pasien", "layanan", "poli", "unit", "tgl_masuk", "id_pasien_ragu", "kunjungan_ganda_hari",
+]
 
-# Warna aman untuk buta warna (biru vs jingga-merah, palet Okabe-Ito).
-WARNA = {"DM": "#D55E00", "Non-DM": "#0072B2"}
-GRUP = ["DM", "Non-DM"]
+BATAS = 5  # kelompok dengan pasien < BATAS tidak ditampilkan atau digabung
+INF = 10**9
 
+URUTAN_UMUR = ["<40", "40-49", "50-59", "60-69", ">=70"]
+LABEL_UMUR = {"<40": "<40", "40-49": "40-49", "50-59": "50-59", "60-69": "60-69", ">=70": "≥70"}
 LABEL_JK = {"L": "Laki-laki", "P": "Perempuan"}
+KODE_JK = {v: k for k, v in LABEL_JK.items()}
+LAYANAN = {"Semua": None, "Rawat jalan": "RJ", "Rawat inap": "RI"}
 
-# (kolom, label) - urutan tampil di tabel
-VAR_NUMERIK = [
-    ("usia", "Usia (tahun)"),
-    ("imt", "IMT (kg/m²)"),
-    ("lingkar_pinggang", "Lingkar pinggang (cm)"),
-]
-VAR_KATEGORIK = [
-    ("jenis_kelamin", "Jenis kelamin"),
-    ("kelompok_usia", "Kelompok usia"),
-    ("kategori_imt", "Kategori IMT"),
-    ("obesitas_sentral", "Obesitas sentral"),
-    ("riwayat_keluarga_dm", "Riwayat keluarga DM"),
-    ("hipertensi", "Hipertensi"),
-    ("dislipidemia", "Dislipidemia"),
-    ("riwayat_prediabetes", "Riwayat prediabetes"),
-    ("merokok", "Merokok"),
-    ("aktivitas_fisik", "Aktivitas fisik"),
-    ("golongan_darah", "Golongan darah"),
-]
-
-# Urutan kategori yang bermakna (selain itu: urut abjad)
-URUTAN = {
-    "jenis_kelamin": ["Laki-laki", "Perempuan"],
-    "kelompok_usia": ["<15", "15-29", "30-44", "45-59", "60+"],
-    "kategori_imt": ["Kurus", "Normal", "Berisiko", "Obesitas I", "Obesitas II"],
-    "obesitas_sentral": ["Tidak", "Ya"],
-    "merokok": ["Tidak pernah", "Mantan", "Aktif"],
-    "aktivitas_fisik": ["Rendah", "Sedang", "Tinggi"],
-    "golongan_darah": ["A", "B", "AB", "O"],
-}
-INDEN = "   "  # spasi keras agar baris kategori menjorok di tabel
+WARNA_JK = {"Laki-laki": "#F2B705", "Perempuan": "#F06292"}
+WARNA_PILIHAN = {"Semua": "#2E75B6", **WARNA_JK}
+WARNA_UTAMA, WARNA_MUDA = "#2E75B6", "#9DC3E6"
+KONFIG = {"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]}
 
 
-# ----------------------------------------------------------------- format ----
-def _angka(x, desimal: int = 1) -> str:
-    """Format angka gaya Indonesia: 1.234,5."""
-    if x is None or pd.isna(x):
-        return "-"
-    teks = f"{x:,.{desimal}f}"
-    return teks.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+# ------------------------------------------------------------ data dan helper
+@st.cache_data
+def muat():
+    pasien = pd.read_csv(PASIEN_CSV)
+    kunjungan = pd.read_csv(KUNJUNGAN_CSV)
+    kunjungan["tahun"] = pd.to_datetime(kunjungan["tgl_masuk"], errors="coerce").dt.year
+    return pasien, kunjungan
 
 
-def _n(x) -> str:
-    return _angka(x, 0)
+def angka(n):
+    """Angka dengan titik ribuan (format Indonesia)."""
+    return f"{int(n):,}".replace(",", ".")
 
 
-def format_p(p) -> str:
-    """'<0,001' bila p < 0,001; selain itu 3 desimal dengan koma."""
-    if p is None or pd.isna(p):
-        return "-"
-    if p < 0.001:
-        return "<0,001"
-    return f"{p:.3f}".replace(".", ",")
+def n_persen(n, total):
+    """'n (xx%)' atau '< 5' bila n di bawah batas (aturan sel kecil)."""
+    return f"{angka(n)} ({n / total:.0%})" if n >= BATAS else "< 5"
 
 
-def median_iqr(s: pd.Series) -> str:
-    s = pd.to_numeric(s, errors="coerce").dropna()
-    if s.empty:
-        return "-"
-    q1, med, q3 = s.quantile([0.25, 0.5, 0.75])
-    return f"{_angka(med)} ({_angka(q1)}–{_angka(q3)})"
+def n_aman(n):
+    """Angka untuk teks catatan; di bawah batas ditulis 'kurang dari 5'."""
+    return angka(n) if n >= BATAS else "kurang dari 5"
 
 
-# --------------------------------------------------------------- statistik ----
-def uji_mann_whitney(a: pd.Series, b: pd.Series) -> float:
-    a = pd.to_numeric(a, errors="coerce").dropna()
-    b = pd.to_numeric(b, errors="coerce").dropna()
-    if a.empty or b.empty:
-        return np.nan
-    return float(mannwhitneyu(a, b, alternative="two-sided").pvalue)
+def cek_data(pasien, kunjungan):
+    """Hentikan halaman bila kolom atau jumlah baris tidak sesuai sumber."""
+    hilang_p = [c for c in PASIEN_WAJIB if c not in pasien.columns]
+    hilang_k = [c for c in KUNJUNGAN_WAJIB if c not in kunjungan.columns]
+    if hilang_p or hilang_k:
+        st.error(f"Kolom tidak ditemukan. pasien_bersih: {hilang_p or '-'}; kunjungan_bersih: {hilang_k or '-'}.")
+        st.stop()
+    if len(pasien) != JUMLAH_PASIEN or len(kunjungan) != JUMLAH_KUNJUNGAN:
+        st.error(
+            f"Jumlah baris tidak sesuai: {len(pasien)} pasien (seharusnya {JUMLAH_PASIEN}) "
+            f"dan {len(kunjungan)} kunjungan (seharusnya {JUMLAH_KUNJUNGAN}). Periksa file sumber."
+        )
+        st.stop()
 
 
-def uji_kategorik(kontingensi: pd.DataFrame) -> tuple[str, float]:
-    """Chi-square Pearson; Fisher exact bila tabel 2x2 dengan ekspektasi < 5.
-
-    Tabel lebih besar dengan ekspektasi < 5 tetap memakai chi-square dan diberi label.
-    """
-    t = kontingensi.loc[kontingensi.sum(axis=1) > 0, kontingensi.sum(axis=0) > 0]
-    if t.shape[0] < 2 or t.shape[1] < 2:
-        return "-", np.nan
-    _, p, _, harapan = chi2_contingency(t, correction=False)
-    if (harapan < 5).any():
-        if t.shape == (2, 2):
-            return "Fisher exact", float(fisher_exact(t)[1])
-        return "Chi-square (ekspektasi <5)", float(p)
-    return "Chi-square", float(p)
-
-
-# ------------------------------------------------------------------- data ----
-def _siapkan(pasien: pd.DataFrame) -> pd.DataFrame:
-    """Salinan dengan kolom `status` (DM / Non-DM) dan label jenis kelamin terbaca."""
-    p = pasien.copy()
-    p["status"] = np.where(pd.to_numeric(p["status_dm"], errors="coerce") == 1, "DM", "Non-DM")
-    if "jenis_kelamin" in p.columns:
-        p["jenis_kelamin"] = p["jenis_kelamin"].replace(LABEL_JK)
-    return p
+def ringkas_kategori(kunjungan, kolom):
+    """Kunjungan dan pasien unik per kategori. Kategori dengan < BATAS pasien
+    digabung ke 'Lainnya'; bila gabungannya masih < BATAS, disembunyikan."""
+    d = kunjungan.dropna(subset=[kolom])
+    t = d.groupby(kolom).agg(kunjungan=("id_pasien", "size"), pasien=("id_pasien", "nunique"))
+    kecil = t.index[t["pasien"] < BATAS]
+    disembunyikan = False
+    if len(kecil):
+        gab = d[d[kolom].isin(kecil)]
+        t = t.drop(kecil)
+        if gab["id_pasien"].nunique() >= BATAS:
+            t.loc["Lainnya"] = [len(gab), gab["id_pasien"].nunique()]
+        else:
+            disembunyikan = True
+    t = t.sort_values("kunjungan", ascending=False)
+    if "Lainnya" in t.index:
+        t = pd.concat([t.drop("Lainnya"), t.loc[["Lainnya"]]])
+    return t.reset_index(names=kolom), disembunyikan
 
 
-def _urut_kategori(kolom: str, ada) -> list[str]:
-    ada = list(ada)
-    pakai = [k for k in URUTAN.get(kolom, []) if k in ada]
-    return pakai + sorted(k for k in ada if k not in pakai)
+def kelompok_kunjungan(n):
+    """Jumlah kunjungan per pasien: 1 sampai 10 satu per satu, lalu 11 atau lebih.
+    Kelompok < BATAS pasien digabung ke tetangganya. Mengembalikan (tabel, digabung?)."""
+    rentang = [[i, i] for i in range(1, 11)] + [[11, INF]]
+    hitung = [int(n.between(a, b).sum()) for a, b in rentang]
+    digabung = False
+    while len(rentang) > 1 and min(hitung) < BATAS:
+        i = hitung.index(min(hitung))
+        j = i - 1 if i > 0 else i + 1
+        lo, hi = min(i, j), max(i, j)
+        rentang[lo] = [rentang[lo][0], rentang[hi][1]]
+        hitung[lo] += hitung[hi]
+        del rentang[hi], hitung[hi]
+        digabung = True
+    label = [str(a) if a == b else (f"≥{a}" if b == INF else f"{a}-{b}") for a, b in rentang]
+    return pd.DataFrame({"Jumlah kunjungan": label, "Pasien": hitung}), digabung
 
 
-def tabel_karakteristik(pasien: pd.DataFrame) -> pd.DataFrame:
-    """Tabel karakteristik pasien DM vs Non-DM beserta uji kemaknaan."""
-    p = _siapkan(pasien)
-    dm, non = p[p["status"] == "DM"], p[p["status"] == "Non-DM"]
-    kol_dm, kol_non = f"DM (n={_n(len(dm))})", f"Non-DM (n={_n(len(non))})"
-    baris: list[dict] = []
-
-    def tambah(variabel, a="", b="", uji="", pv=""):
-        baris.append({"Variabel": variabel, kol_dm: a, kol_non: b, "Uji": uji, "p-value": pv})
-
-    for kolom, label in VAR_NUMERIK:
-        if kolom not in p.columns:
-            continue
-        pv = uji_mann_whitney(dm[kolom], non[kolom])
-        tambah(f"{label}, median (IQR)", median_iqr(dm[kolom]), median_iqr(non[kolom]),
-               "Mann-Whitney U", format_p(pv))
-
-    for kolom, label in VAR_KATEGORIK:
-        if kolom not in p.columns:
-            continue
-        ada = p[kolom].notna()
-        kont = (pd.crosstab(p.loc[ada, kolom], p.loc[ada, "status"])
-                .reindex(columns=GRUP, fill_value=0))
-        kont = kont.reindex(_urut_kategori(kolom, kont.index))
-        uji, pv = uji_kategorik(kont)
-        tambah(f"{label}, n (%)", uji=uji, pv=format_p(pv))
-        total_dm, total_non = int(kont["DM"].sum()), int(kont["Non-DM"].sum())
-        for kategori, r in kont.iterrows():
-            tambah(
-                f"{INDEN}{kategori}",
-                f"{_n(r['DM'])} ({_angka(100 * r['DM'] / total_dm)}%)" if total_dm else "-",
-                f"{_n(r['Non-DM'])} ({_angka(100 * r['Non-DM'] / total_non)}%)" if total_non else "-",
-            )
-        kosong_dm, kosong_non = int(dm[kolom].isna().sum()), int(non[kolom].isna().sum())
-        if kosong_dm or kosong_non:
-            tambah(
-                f"{INDEN}Data kosong",
-                f"{_n(kosong_dm)} ({_angka(100 * kosong_dm / len(dm))}%)" if len(dm) else "-",
-                f"{_n(kosong_non)} ({_angka(100 * kosong_non / len(non))}%)" if len(non) else "-",
-            )
-    return pd.DataFrame(baris)
-
-
-# Jenis grafik per variabel: kategori berurutan -> garis (menonjolkan tren),
-# kategori nominal -> batang. Semua menampilkan persentase DM dengan CI 95%.
-JENIS_GRAFIK = {
-    "kelompok_usia": "garis",
-    "kategori_imt": "garis",
-    "jenis_kelamin": "batang",
-    "merokok": "batang",
-}
-
-
-def ci_wilson(k, n, z: float = 1.96):
-    """Interval kepercayaan Wilson untuk proporsi k/n, dikembalikan dalam persen (bawah, atas)."""
-    k = np.asarray(k, dtype=float)
-    n = np.asarray(n, dtype=float)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        p = k / n
-        penyebut = 1 + z**2 / n
-        pusat = (p + z**2 / (2 * n)) / penyebut
-        setengah = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / penyebut
-    return 100 * (pusat - setengah), 100 * (pusat + setengah)
-
-
-def prevalensi_per_kelompok(pasien: pd.DataFrame, kolom: str) -> pd.DataFrame:
-    """Jumlah DM / Non-DM, persentase DM, dan CI 95% per kategori. Data kosong dikeluarkan."""
-    p = _siapkan(pasien)
-    p = p[p[kolom].notna()]
-    kont = pd.crosstab(p[kolom], p["status"]).reindex(columns=GRUP, fill_value=0)
-    kont = kont.reindex(_urut_kategori(kolom, kont.index))
-    kont.index.name = "kategori"
-    hasil = kont.reset_index().rename(columns={"DM": "dm", "Non-DM": "non_dm"})
-    hasil["total"] = hasil["dm"] + hasil["non_dm"]
-    hasil["prevalensi"] = np.where(hasil["total"] > 0, 100 * hasil["dm"] / hasil["total"], np.nan)
-    hasil["ci_bawah"], hasil["ci_atas"] = ci_wilson(hasil["dm"], hasil["total"])
-    return hasil
-
-
-def grafik_prevalensi(pasien: pd.DataFrame, kolom: str, judul: str, jenis: str | None = None):
-    """Prevalensi pasien DM per kelompok dalam grafik 2D dengan CI 95%."""
-    jenis = jenis or JENIS_GRAFIK.get(kolom, "batang")
-    semua = _siapkan(pasien)
-    keseluruhan = 100 * float((semua["status"] == "DM").mean())
-    kosong = int(semua[kolom].isna().sum())
-
-    d = prevalensi_per_kelompok(pasien, kolom)
-    d["label"] = [f"{k}" for k in d["kategori"]]
-    d["Status"] = "DM"
-    d["plus"] = d["ci_atas"] - d["prevalensi"]
-    d["minus"] = d["prevalensi"] - d["ci_bawah"]
-    d["pct_txt"] = [_angka(v) for v in d["prevalensi"]]
-    d["ci_txt"] = [f"{_angka(a)}–{_angka(b)}" for a, b in zip(d["ci_bawah"], d["ci_atas"])]
-    umum = dict(
-        x="label", y="prevalensi", error_y="plus", error_y_minus="minus",
-        color="Status", color_discrete_map=WARNA,
-        category_orders={"label": list(d["label"])},
-        custom_data=["kategori", "dm", "total", "pct_txt", "ci_txt"],
-    )
-    if jenis == "garis":
-        fig = px.line(d, markers=True, **umum)
-        fig.update_traces(line_width=2.5, marker_size=9)
-    else:
-        fig = px.bar(d, **umum)
-
-    fig.update_traces(hovertemplate=(
-        "<b>%{customdata[0]}</b><br>"
-        "Pasien DM: %{customdata[3]}%<br>"
-        "CI 95%: %{customdata[4]}%<br>"
-        "%{customdata[1]} DM dari %{customdata[2]} pasien<extra></extra>"
-    ))
-    fig.add_hline(y=keseluruhan, line_dash="dash", line_color="gray", line_width=1)
-
-    batas = max(float(d["ci_atas"].max()), keseluruhan) * 1.12
-    fig.update_yaxes(range=[0, min(100.0, batas)], ticksuffix="%", title_text="% pasien DM")
-    fig.update_xaxes(title_text=f"{_n(kosong)} pasien tanpa data tidak ditampilkan" if kosong else None,
-                     title_font_size=11)
+# ------------------------------------------------------------------ grafik
+def piramida_umur(tab, persen):
+    """Piramida umur: laki-laki di kiri, perempuan di kanan."""
+    nilai = "Persen" if persen else "Pasien"
+    fig = go.Figure()
+    for jenis, tanda in [("Laki-laki", -1), ("Perempuan", 1)]:
+        d = tab[tab["Jenis kelamin"] == jenis]
+        fig.add_bar(
+            y=d["Kelompok umur"], x=tanda * d[nilai], orientation="h", name=jenis,
+            marker_color=WARNA_JK[jenis], customdata=d[["Pasien", "Persen"]].to_numpy(),
+            text=[f"{v:.1f}%" if persen else f"{int(v)}" for v in d[nilai]],
+            textposition="outside", cliponaxis=False,
+            hovertemplate=(
+                f"<b>{jenis}</b><br>Umur %{{y}} tahun<br>"
+                f"%{{customdata[0]}} pasien (%{{customdata[1]:.1f}}% dari {jenis.lower()})<extra></extra>"
+            ),
+        )
+    maks = float(tab[nilai].max())
+    langkah = next(s for s in (5, 10, 20, 25, 50, 100, 200) if maks / s <= 5)
+    batas = math.ceil(maks / langkah) * langkah
+    ticks = list(range(-batas, batas + 1, langkah))
     fig.update_layout(
-        title=dict(text=judul, font=dict(size=14)),
-        showlegend=False,
-        height=380,
-        margin=dict(t=40, b=70, l=10, r=10),
-        bargap=0.65 if len(d) <= 3 else 0.45,
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
+        barmode="overlay", bargap=0.15, margin=dict(t=30, b=10), legend_title=None,
+        xaxis=dict(
+            tickvals=ticks, ticktext=[f"{abs(v)}%" if persen else f"{abs(v)}" for v in ticks],
+            range=[-batas * 1.2, batas * 1.2], title="% pasien" if persen else "Jumlah pasien",
+        ),
+        yaxis=dict(
+            categoryorder="array", categoryarray=[LABEL_UMUR[u] for u in URUTAN_UMUR],
+            title="Kelompok umur (tahun)",
+        ),
     )
-    fig = gaya_grafik(fig, height=360)
     return fig
 
 
-# --------------------------------------------------------------- tampilan ----
-@st.cache_data(show_spinner=False, ttl=3600)
-def muat_pasien() -> pd.DataFrame | None:
-    if not FILE_PASIEN.exists():
-        return None
-    return pd.read_csv(FILE_PASIEN)
+def tampil(fig):
+    st.plotly_chart(fig, config=KONFIG)
 
 
-def _banner() -> None:
-    """Judul halaman. Ganti isi fungsi ini bila fondasi tim punya komponen banner."""
-    st.title("Profil Pasien")
-    st.caption(
-        "Karakteristik pasien Diabetes Mellitus (DM) dan non-DM di RSUD Porsea, 2023-2025. "
-        "Gunakan filter di sidebar untuk melihat subkelompok pasien."
+# ------------------------------------------------------------------ bagian halaman
+def bagian_umur(pasien):
+    st.subheader("Jenis kelamin dan kelompok umur")
+    st.caption("Kelompok umur menurut umur pada kunjungan pertama.")
+
+    jk = pasien["jk"].map(LABEL_JK).value_counts()
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Total pasien", angka(len(pasien)))
+    c2.metric("Laki-laki", n_persen(jk.get("Laki-laki", 0), len(pasien)))
+    c3.metric("Perempuan", n_persen(jk.get("Perempuan", 0), len(pasien)))
+
+    umur_valid = pd.to_numeric(pasien["umur_pertama"], errors="coerce").dropna()
+    d1, d2 = st.columns(2)
+    d1.metric("Median umur pertama", f"{umur_valid.median():.0f} tahun")
+    d2.metric("Rata-rata umur pertama", f"{umur_valid.mean():.1f} tahun")
+    st.caption("Median dan rata-rata dihitung dari umur yang tercatat, termasuk yang ditandai tidak wajar (tidak diubah).")
+
+    nilai = st.radio(
+        "Nilai yang ditampilkan", ["Jumlah pasien", "Persen per jenis kelamin"], horizontal=True, key="umur_nilai"
     )
+    umur = pasien[pasien["kelompok_umur_pertama"].isin(URUTAN_UMUR)].copy()
+    umur["Kelompok umur"] = umur["kelompok_umur_pertama"].map(LABEL_UMUR)
+    umur["Jenis kelamin"] = umur["jk"].map(LABEL_JK)
+    tab = umur.groupby(["Kelompok umur", "Jenis kelamin"]).size().reset_index(name="Pasien")
+    tab["Persen"] = tab["Pasien"] / tab.groupby("Jenis kelamin")["Pasien"].transform("sum") * 100
+    tab = tab[tab["Pasien"] >= BATAS]  # sel kecil disembunyikan
+    tampil(piramida_umur(tab, nilai.startswith("Persen")))
 
-
-def _filter_sidebar(pasien: pd.DataFrame) -> pd.DataFrame:
-    st.sidebar.header("Filter pasien")
-    st.sidebar.caption("Semua filter bersifat opsional. Biarkan kosong untuk menampilkan semua pasien.")
-    hasil = pasien
-
-    # Jenis kelamin — NaN ikut saat semua dipilih (konsisten dengan filter lain)
-    jk_asli = list(pasien["jenis_kelamin"].dropna().unique())
-    jk_label = sorted(LABEL_JK.get(x, x) for x in jk_asli)
-    pilih_jk = st.sidebar.multiselect(
-        "Jenis kelamin", jk_label, default=jk_label,
-        help="Pasien tanpa data jenis kelamin tetap ditampilkan bila semua pilihan dipilih.",
-    )
-    if set(pilih_jk) != set(jk_label):
-        cocok = hasil["jenis_kelamin"].replace(LABEL_JK).isin(pilih_jk)
-        hasil = hasil[cocok | hasil["jenis_kelamin"].isna()]
-
-    # Kelompok usia — NaN ikut saat semua dipilih
-    usia = _urut_kategori("kelompok_usia", pasien["kelompok_usia"].dropna().unique())
-    pilih_usia = st.sidebar.multiselect(
-        "Kelompok usia", usia, default=usia,
-        help="Pasien tanpa data kelompok usia tetap ditampilkan bila semua pilihan dipilih.",
-    )
-    if set(pilih_usia) != set(usia):
-        hasil = hasil[hasil["kelompok_usia"].isin(pilih_usia) | hasil["kelompok_usia"].isna()]
-
-    # Tahun kunjungan pertama — NaN ikut saat semua dipilih
-    tahun = sorted(pasien["tahun_kunjungan_pertama"].dropna().astype(int).unique())
-    pilih_tahun = st.sidebar.multiselect(
-        "Tahun kunjungan pertama", tahun, default=tahun,
-        help="Pasien tanpa data tahun kunjungan tetap ditampilkan bila semua pilihan dipilih.",
-    )
-    if set(pilih_tahun) != set(tahun):
-        hasil = hasil[hasil["tahun_kunjungan_pertama"].isin(pilih_tahun)
-                      | hasil["tahun_kunjungan_pertama"].isna()]
-    return hasil
-
-
-_CSS = (
-    "<style>"
-    '[data-testid="stMainBlockContainer"], .block-container '
-    "{padding-top: 4rem; padding-bottom: 2rem; max-width: 1350px; margin: 0 auto;}"
-    "h1 {padding: 0 0 .2rem 0 !important;}"
-    "h3 {padding-top: .4rem !important; padding-bottom: .2rem !important;}"
-    '[data-testid="stMetricValue"] {font-size: 1.7rem;}'
-    '[data-testid="stVerticalBlock"] {gap: .75rem;}'
-    '[data-testid="stElementContainer"]:has(style) {display: none;}'
-    "</style>"
-)
-BARIS_PX = 30  # tinggi baris tabel (bawaan Streamlit 35)
-
-
-def _gaya_tabel(df: pd.DataFrame):
-    """Baris judul variabel (yang punya uji) diberi latar abu tipis, aman untuk tema gelap/terang."""
-    judul = df["Uji"].ne("")
-    return df.style.apply(
-        lambda r: ["background-color: rgba(128,128,128,0.16)" if judul[r.name] else "" for _ in r],
-        axis=1,
-    )
-
-
-def _tampilkan_tabel(df: pd.DataFrame) -> None:
-    """Tabel ditampilkan penuh (tanpa scroll di dalam kotak) dengan baris yang lebih rapat."""
-    tinggi = (len(df) + 1) * BARIS_PX + 3
-    konfig = {
-        "Variabel": st.column_config.TextColumn(width="large", help="Nama variabel dan kategorinya"),
-        "Uji": st.column_config.TextColumn(width="medium", help="Jenis uji statistik yang dipakai"),
-        "p-value": st.column_config.TextColumn(
-            width="small", help="Nilai p; <0,05 biasanya dianggap bermakna secara statistik"
-        ),
-    }
-    gaya = _gaya_tabel(df)
-    try:
-        st.dataframe(gaya, hide_index=True, height=tinggi, row_height=BARIS_PX, column_config=konfig)
-    except TypeError:  # Streamlit lama tanpa parameter row_height
-        st.dataframe(gaya, hide_index=True, height=tinggi, column_config=konfig)
-
-
-def _kartu_metrik(terfilter: pd.DataFrame) -> None:
-    """Tiga kartu ringkasan di atas halaman."""
-    n_total = len(terfilter)
-    n_dm = int((pd.to_numeric(terfilter["status_dm"], errors="coerce") == 1).sum())
-    prev = 100 * n_dm / n_total if n_total else 0
-
-    k1, k2, k3, _ = st.columns([1, 1, 1, 3])
-    k1.metric("Pasien", _n(n_total), help="Jumlah pasien setelah filter sidebar diterapkan.")
-    k2.metric("Pasien DM", _n(n_dm), help="Jumlah pasien dengan status DM = 1.")
-    k3.metric("Prevalensi DM", f"{_angka(prev)}%",
-              help="Proporsi pasien DM di antara pasien yang ditampilkan (bukan prevalensi populasi umum).")
-
-
-def _penjelasan_grafik() -> None:
-    """Keterangan singkat cara membaca grafik."""
-    st.caption(
-        "**Cara membaca:** tinggi titik/batang = persentase pasien DM di kelompok tersebut "
-        "(bukan jumlah pasien). Garis tegak = interval kepercayaan 95% (CI 95%); makin pendek, "
-        "makin presisi. Garis putus-putus abu-abu = proporsi DM seluruh pasien yang ditampilkan. "
-        "Garis menghubungkan kategori berurutan (usia, IMT); batang untuk kategori nominal "
-        "(jenis kelamin, merokok)."
-    )
-
-
-def tampilkan() -> None:
-    try:  # harus pemanggilan Streamlit pertama; abaikan bila app.py sudah mengaturnya
-        st.set_page_config(page_title="Profil Pasien | DM RSUD Porsea", layout="wide")
-    except StreamlitAPIException:
-        pass
-    gaya_dashboard()
-    st.markdown(_CSS, unsafe_allow_html=True)
-    _banner()
-
-    pasien = muat_pasien()
-    if pasien is None:
-        st.error(f"Data belum ada: {FILE_PASIEN.relative_to(ROOT)}. "
-                 "Jalankan `python bersihkan_data.py` terlebih dahulu.")
-        st.stop()
-
-    terfilter = _filter_sidebar(pasien)
-    if terfilter.empty:
-        st.warning("Tidak ada pasien yang sesuai filter. Longgarkan filter di sidebar.")
-        st.stop()
-
-    _kartu_metrik(terfilter)
-
-    tab_tabel, tab_grafik = st.tabs(["📋 Tabel karakteristik", "📈 Grafik prevalensi"])
-    with tab_tabel:
-        st.subheader("Karakteristik pasien DM vs Non-DM")
-        _tampilkan_tabel(tabel_karakteristik(terfilter))
-        st.caption(
-            "**Numerik:** median (kuartil 1–kuartil 3), uji Mann-Whitney U. "
-            "**Kategorik:** n (%) dari pasien yang datanya terisi, uji Chi-square "
-            "(Fisher exact bila tabel 2×2 memiliki frekuensi harapan < 5). "
-            "Pasien tanpa data pada suatu variabel tidak diikutkan dalam uji variabel tersebut."
+    tidak_wajar = int(pasien["umur_tidak_wajar"].sum())
+    kosong = int(pasien["umur_pertama"].isna().sum())
+    catatan = []
+    if tidak_wajar:
+        catatan.append(
+            f"{n_aman(tidak_wajar).capitalize()} pasien berumur tidak wajar (di bawah 18 atau di atas 100 tahun "
+            "pada tahap 02). Mereka ditandai saja dan tetap dikelompokkan menurut umur yang tercatat."
         )
-    with tab_grafik:
-        st.subheader("Prevalensi DM per kelompok")
-        _penjelasan_grafik()
-        kiri, kanan = st.columns(2)
-        with kiri:
-            st.plotly_chart(grafik_prevalensi(terfilter, "kelompok_usia",
-                                             "Prevalensi DM per kelompok usia"),
-                            use_container_width=True)
-            st.plotly_chart(grafik_prevalensi(terfilter, "jenis_kelamin",
-                                             "Prevalensi DM per jenis kelamin"),
-                            use_container_width=True)
-        with kanan:
-            st.plotly_chart(grafik_prevalensi(terfilter, "kategori_imt",
-                                             "Prevalensi DM per kategori IMT"),
-                            use_container_width=True)
-            st.plotly_chart(grafik_prevalensi(terfilter, "merokok",
-                                             "Prevalensi DM per status merokok"),
-                            use_container_width=True)
+    if kosong:
+        catatan.append(
+            f"{n_aman(kosong).capitalize()} pasien tidak punya umur pertama; dibiarkan kosong dan tidak masuk grafik."
+        )
+    if catatan:
+        st.info("**Catatan kualitas data:** " + " ".join(catatan))
 
-    st.info(
-        "Hubungan yang terlihat di sini bersifat deskriptif dan tidak menunjukkan sebab-akibat. "
-        "Data ini berasal dari data simulasi (dummy); kemaknaan statistik tidak menggantikan penilaian klinis."
+
+def bagian_kunjungan(pasien, kunjungan):
+    st.subheader("Jumlah kunjungan per pasien")
+    f1, f2 = st.columns(2)
+    pilih_jk = f1.selectbox("Jenis kelamin", ["Semua", "Laki-laki", "Perempuan"], key="kunj_jk")
+    nilai = f2.radio("Nilai yang ditampilkan", ["Jumlah pasien", "Persen pasien"], horizontal=True, key="kunj_nilai")
+
+    n = kunjungan.groupby("id_pasien").size()
+    if pilih_jk != "Semua":
+        n = n[n.index.isin(pasien.loc[pasien["jk"] == KODE_JK[pilih_jk], "id_pasien"])]
+    if len(n) < BATAS:
+        st.warning("Terlalu sedikit pasien untuk ditampilkan.")
+        return
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Pasien dalam pilihan", angka(len(n)))
+    c2.metric("Hanya sekali datang", n_persen(int((n == 1).sum()), len(n)))
+    c3.metric("Median kunjungan per pasien", f"{n.median():.0f}")
+
+    kel, digabung = kelompok_kunjungan(n)
+    kel["Persen"] = kel["Pasien"] / len(n) * 100
+    persen = nilai.startswith("Persen")
+    fig = px.bar(kel, x="Jumlah kunjungan", y="Persen" if persen else "Pasien", custom_data=["Pasien", "Persen"])
+    fig.update_traces(
+        marker_color=WARNA_PILIHAN[pilih_jk], texttemplate="%{y:.1f}%" if persen else "%{y}",
+        textposition="outside", cliponaxis=False,
+        hovertemplate="<b>%{x} kunjungan</b><br>%{customdata[0]} pasien (%{customdata[1]:.1f}%)<extra></extra>",
+    )
+    fig.update_layout(
+        margin=dict(t=30, b=10), xaxis_title="Jumlah kunjungan per pasien",
+        yaxis_title="% pasien" if persen else "Jumlah pasien",
+    )
+    tampil(fig)
+    st.caption(
+        "Satu kunjungan = satu baris di tabel kunjungan (rawat jalan atau rawat inap). "
+        "Batang menunjukkan 1 sampai 10 kunjungan satu per satu, lalu 11 atau lebih."
+        + (" Kelompok dengan kurang dari 5 pasien digabung ke kelompok di sebelahnya." if digabung else "")
     )
 
 
-if __name__ == "__main__":  # dijalankan sebagai halaman Streamlit
-    tampilkan()
+def bagian_tahun(kunjungan):
+    st.subheader("Pasien dan kunjungan per tahun")
+    pilih = st.radio("Layanan", list(LAYANAN), horizontal=True, key="thn_layanan")
+    kt = kunjungan if LAYANAN[pilih] is None else kunjungan[kunjungan["layanan"] == LAYANAN[pilih]]
+    kt = kt.dropna(subset=["tahun"])
+    kt = kt.assign(tahun=kt["tahun"].astype(int))
+    tahun_ada = sorted(kunjungan["tahun"].dropna().astype(int).unique())
+
+    per_tahun = kt.groupby("tahun").agg(Pasien=("id_pasien", "nunique"), Kunjungan=("id_pasien", "size")).reset_index()
+    per_tahun = per_tahun[per_tahun["Pasien"] >= BATAS]  # sel kecil disembunyikan
+    if per_tahun.empty:
+        st.warning("Terlalu sedikit pasien untuk ditampilkan.")
+        return
+
+    panjang = per_tahun.melt("tahun", var_name="Ukuran", value_name="Jumlah")
+    panjang["tahun"] = panjang["tahun"].astype(str)
+    fig = px.bar(
+        panjang, x="tahun", y="Jumlah", color="Ukuran", barmode="group", text="Jumlah",
+        color_discrete_map={"Pasien": WARNA_UTAMA, "Kunjungan": WARNA_MUDA},
+    )
+    fig.update_traces(
+        textposition="outside", cliponaxis=False,
+        hovertemplate="<b>%{fullData.name}</b> %{x}: %{y}<extra></extra>",
+    )
+    fig.update_layout(margin=dict(t=30, b=10), xaxis_title="Tahun kunjungan", yaxis_title=None, legend_title=None)
+    tampil(fig)
+
+    n_tahun = kt.groupby("id_pasien")["tahun"].nunique()
+    m1, m2 = st.columns(2)
+    m1.metric("Datang di satu tahun saja", n_persen(int((n_tahun == 1).sum()), len(n_tahun)))
+    m2.metric(
+        f"Datang di ketiga tahun ({tahun_ada[0]}-{tahun_ada[-1]})",
+        n_persen(int((n_tahun == len(tahun_ada)).sum()), len(n_tahun)),
+    )
+
+    st.markdown("**Pasien yang datang lagi di tahun berikutnya**")
+    baris = []
+    for t in tahun_ada[:-1]:
+        dasar = set(kt.loc[kt["tahun"] == t, "id_pasien"])
+        kembali = dasar & set(kt.loc[kt["tahun"] == t + 1, "id_pasien"])
+        if len(dasar) >= BATAS and len(kembali) >= BATAS:
+            baris.append({
+                "Periode": f"{t} → {t + 1}", "Pasien": len(dasar), "Kembali": len(kembali),
+                "Persen": len(kembali) / len(dasar) * 100,
+            })
+    if baris:
+        fig = px.bar(pd.DataFrame(baris), x="Periode", y="Persen", custom_data=["Pasien", "Kembali"])
+        fig.update_traces(
+            marker_color=WARNA_UTAMA, texttemplate="%{y:.1f}%", textposition="outside", cliponaxis=False,
+            hovertemplate="<b>%{x}</b><br>%{customdata[1]} dari %{customdata[0]} pasien datang lagi (%{y:.1f}%)<extra></extra>",
+        )
+        fig.update_layout(
+            margin=dict(t=30, b=10), xaxis_title=None, yaxis_title="% pasien yang datang lagi", yaxis_range=[0, 100]
+        )
+        tampil(fig)
+    else:
+        st.caption("Jumlah pasien yang datang lagi kurang dari 5 untuk pilihan ini, sehingga tidak ditampilkan.")
+    st.caption(
+        "Pasien dihitung sekali per tahun. \"Datang lagi\" berarti punya kunjungan di tahun berikutnya pada data "
+        f"RSUD Porsea (layanan: {pilih.lower()}); pasien yang berobat di tempat lain tidak terlihat. "
+        f"Tahun {tahun_ada[-1]} tidak bisa dinilai karena data berakhir di tahun itu."
+    )
+
+
+def bagian_poli(kunjungan):
+    st.subheader("Poli dan unit yang paling sering dikunjungi")
+    g1, g2 = st.columns(2)
+    tahun_ada = sorted(kunjungan["tahun"].dropna().astype(int).unique())
+    pilih_tahun = g1.selectbox("Tahun", ["Semua tahun"] + [str(t) for t in tahun_ada], key="poli_tahun")
+    urut = g2.radio("Urutkan menurut", ["Kunjungan", "Pasien"], horizontal=True, key="poli_urut")
+    kj = kunjungan if pilih_tahun == "Semua tahun" else kunjungan[kunjungan["tahun"] == int(pilih_tahun)]
+
+    tab_rj, tab_ri = st.tabs(["Rawat jalan (poli)", "Rawat inap (unit)"])
+    for tab_ui, kolom, judul in [(tab_rj, "poli", "Poli"), (tab_ri, "unit", "Unit")]:
+        with tab_ui:
+            t, sembunyi = ringkas_kategori(kj, kolom)
+            if t.empty:
+                st.warning("Tidak ada data yang dapat ditampilkan untuk pilihan ini.")
+                continue
+            t = t.rename(columns={kolom: judul, "kunjungan": "Kunjungan", "pasien": "Pasien"})
+            isi = t[t[judul] != "Lainnya"].sort_values(urut, ascending=False)
+            t = pd.concat([isi, t[t[judul] == "Lainnya"]])
+            t["Persen kunjungan"] = t["Kunjungan"] / t["Kunjungan"].sum() * 100
+            fig = px.bar(
+                t.iloc[::-1], x=urut, y=judul, orientation="h",
+                custom_data=["Kunjungan", "Pasien", "Persen kunjungan"],
+            )
+            fig.update_traces(
+                marker_color=WARNA_UTAMA, texttemplate="%{x}", textposition="outside", cliponaxis=False,
+                hovertemplate="<b>%{y}</b><br>%{customdata[0]} kunjungan (%{customdata[2]:.1f}%)"
+                              "<br>%{customdata[1]} pasien<extra></extra>",
+            )
+            fig.update_layout(margin=dict(t=10, b=10), yaxis_title=None, xaxis_title=f"Jumlah {urut.lower()}")
+            tampil(fig)
+            with st.expander("Lihat tabel"):
+                st.dataframe(t.drop(columns="Persen kunjungan"), hide_index=True)
+            pesan = f"{judul} dengan kurang dari 5 pasien digabung ke 'Lainnya'."
+            if sembunyi:
+                pesan += " Sisanya masih kurang dari 5 pasien sehingga tidak ditampilkan."
+            st.caption(
+                pesan + f" Satu pasien bisa mengunjungi lebih dari satu {judul.lower()}, "
+                "jadi kolom Pasien tidak dijumlahkan."
+            )
+
+# ------------------------------------------------------------------ halaman
+st.title("Profil pasien")
+st.caption(
+    "Jumlah pasien adalah perkiraan karena identitas disamarkan. "
+    "Halaman ini hanya menggambarkan data, bukan menguji hubungan sebab-akibat. "
+    "Arahkan kursor ke grafik untuk melihat rincian; seret untuk memperbesar, klik dua kali untuk mengembalikan."
+)
+
+try:
+    pasien, kunjungan = muat()
+except FileNotFoundError as e:
+    st.error(f"File data tidak ditemukan: {e.filename}")
+    st.stop()
+cek_data(pasien, kunjungan)
+
+bagian_umur(pasien)
+bagian_kunjungan(pasien, kunjungan)
+bagian_tahun(kunjungan)
+bagian_poli(kunjungan)
