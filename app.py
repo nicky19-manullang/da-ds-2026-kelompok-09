@@ -32,6 +32,11 @@ halaman = st.navigation({
             title="Faktor yang Berhubungan",
             icon=":material/analytics:",
         ),
+        st.Page(
+            "halaman/unduh_ringkasan.py",
+            title="Unduh Ringkasan Agregat",
+            icon=":material/download:",
+        ),
     ],
 })
 if not require_login():
