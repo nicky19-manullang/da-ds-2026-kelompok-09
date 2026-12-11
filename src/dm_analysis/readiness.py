@@ -23,6 +23,25 @@ def target_overlap(patients: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def target_summary(patients: pd.DataFrame) -> pd.DataFrame:
+    """Summarize target counts and percentages using all patients as denominator."""
+    patient_count = len(patients)
+    rows = []
+    for target in ("Y1", "Y2"):
+        positive_count = int(pd.to_numeric(patients[target], errors="raise").sum())
+        rows.append(
+            {
+                "Target": target,
+                "Kejadian positif": positive_count,
+                "N pasien": patient_count,
+                "Persentase": (
+                    100 * positive_count / patient_count if patient_count else 0
+                ),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def event_per_feature(
     patients: pd.DataFrame, feature_count: int = len(MODEL_FEATURES)
 ) -> pd.DataFrame:
@@ -79,7 +98,13 @@ def missing_data_summary(
     for column in columns:
         if column not in patients:
             rows.append(
-                {"Variabel": column, "Kosong": None, "Persen kosong": None, "Status": "Kolom tidak tersedia"}
+                {
+                    "Variabel": column,
+                    "N pasien": None,
+                    "Kosong": None,
+                    "Persen kosong": None,
+                    "Status": "Kolom tidak tersedia",
+                }
             )
             continue
         values = patients[column]
@@ -90,6 +115,7 @@ def missing_data_summary(
         rows.append(
             {
                 "Variabel": column,
+                "N pasien": len(patients),
                 "Kosong": count,
                 "Persen kosong": 100 * count / len(patients) if len(patients) else 0,
                 "Status": "Perlu perhatian" if count else "Lengkap",
