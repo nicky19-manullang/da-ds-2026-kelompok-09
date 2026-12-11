@@ -1,6 +1,7 @@
--- Skema Supabase untuk Dashboard DM RSUD Porsea
+-- Skema legacy untuk Dashboard DM RSUD Porsea.
 -- Jalankan di Supabase Dashboard > SQL Editor.
 -- Data pasien harus data samaran (pseudonymized) atau simulasi.
+-- Warehouse proyek penelitian terkini ada di schema_proyek_terkini.sql.
 
 -- ============ 1. Pasien ============
 create table if not exists public.dm_pasien (

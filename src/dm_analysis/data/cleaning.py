@@ -16,6 +16,47 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+
+def clean_patients(data: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """Normalize generic patient-upload headers and reject invalid rows."""
+    df = data.copy()
+    df.columns = (
+        df.columns.astype(str)
+        .str.strip()
+        .str.lower()
+        .str.replace(r"[^a-z0-9]+", "_", regex=True)
+        .str.strip("_")
+    )
+
+    aliases = {
+        "patient_id": "patient_id",
+        "visit_date": "visit_date",
+        "diagnosis": "diagnosis",
+    }
+    for alias in aliases:
+        if alias not in df.columns:
+            possible = next((c for c in df.columns if c.startswith(alias)), None)
+            if possible:
+                df = df.rename(columns={possible: alias})
+
+    required = ["patient_id", "visit_date", "diagnosis"]
+    for column in required:
+        if column not in df.columns:
+            df[column] = pd.NA
+
+    df["patient_id"] = (
+        df["patient_id"].astype("string").str.strip().replace("", pd.NA)
+    )
+    df["visit_date"] = pd.to_datetime(df["visit_date"], errors="coerce")
+    df["diagnosis"] = df["diagnosis"].astype("string").str.strip()
+
+    valid = df["patient_id"].notna() & df["visit_date"].notna() & df["diagnosis"].notna()
+    cleaned = df.loc[valid].copy()
+    cleaned = cleaned.drop_duplicates().reset_index(drop=True)
+    cleaned["visit_date"] = cleaned["visit_date"].dt.strftime("%Y-%m-%d")
+    rejected = int(len(df) - len(cleaned))
+    return cleaned, rejected
+
 MMOL_KE_MGDL = 18.018
 AMBANG_MMOL = 33  # nilai glukosa di bawah ini dianggap mmol/L
 
