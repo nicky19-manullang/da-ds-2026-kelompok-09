@@ -6,6 +6,7 @@ from src.dm_analysis.readiness import (
     event_per_feature,
     missing_data_summary,
     quality_flag_summary,
+    target_summary,
     target_overlap,
     y1_by_observation_days,
 )
@@ -30,6 +31,14 @@ class ResearchReadinessTests(unittest.TestCase):
         self.assertEqual(overlap.loc[0, 1], 1)
         self.assertEqual(overlap.loc[1, 0], 1)
         self.assertEqual(overlap.loc[1, 1], 2)
+
+    def test_target_summary_reports_denominator_and_percentage(self):
+        result = target_summary(self.patients).set_index("Target")
+
+        self.assertEqual(result.loc["Y1", "Kejadian positif"], 3)
+        self.assertEqual(result.loc["Y1", "N pasien"], 5)
+        self.assertEqual(result.loc["Y1", "Persentase"], 60.0)
+        self.assertEqual(result.loc["Y2", "Persentase"], 60.0)
 
     def test_events_per_feature_uses_target_positive_counts(self):
         result = event_per_feature(self.patients, feature_count=2).set_index("Target")
@@ -57,8 +66,10 @@ class ResearchReadinessTests(unittest.TestCase):
         ).set_index("Variabel")
 
         self.assertEqual(result.loc["umur_pertama", "Kosong"], 1)
+        self.assertEqual(result.loc["umur_pertama", "N pasien"], 5)
         self.assertEqual(result.loc["umur_pertama", "Persen kosong"], 20.0)
         self.assertEqual(result.loc["kolom_tidak_ada", "Status"], "Kolom tidak tersedia")
+        self.assertTrue(pd.isna(result.loc["kolom_tidak_ada", "N pasien"]))
 
     def test_quality_flags_count_rows_and_distinct_patients(self):
         visits = pd.DataFrame(
