@@ -2,8 +2,8 @@
 
 Semua fungsi menerima tabel pasien dan kunjungan hasil ``utils.muat_data_penelitian()``
 dan tidak membaca atau menulis berkas. Hasil adalah asosiasi pada register satu rumah
-sakit, bukan sebab-akibat. Keputusan analisis yang masih diusulkan (populasi rawat jalan,
-pengeluaran umur tidak wajar, sensitivitas) dicatat di docs/keputusan.md.
+sakit, bukan sebab-akibat. Pilihan populasi dan eksklusi yang masih sementara dicatat
+di docs/keputusan.md.
 """
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ import pandas as pd
 KOMORBID = ("ht", "chf", "ppok", "pjk")
 FLAG_KOMORBID = {k: f"ada_{k}" for k in KOMORBID}
 KOMPONEN_Y1 = ("ada_ulkus", "ada_neuropati", "ada_retinopati", "ada_nefropati", "ada_ckd")
-KOMPONEN_TANPA_GINJAL = ("ada_ulkus", "ada_neuropati", "ada_retinopati")
 FAKTOR_MODEL = ["jk_P", "umur_per10", "ht", "chf", "ppok", "pjk"]
 LABEL_FAKTOR = {
     "jk_P": "Perempuan (vs laki-laki)",
@@ -25,22 +24,11 @@ LABEL_FAKTOR = {
     "chf": "Gagal jantung (CHF)",
     "ppok": "PPOK",
     "pjk": "PJK",
-    "log2_hari": "Frekuensi kunjungan (per 2x lipat hari kunjungan)",
 }
 URUT_KELOMPOK_UMUR = ["<40", "40-49", "50-59", "60-69", ">=70"]
 AMBANG_KELOMPOK_KECIL = 5  # sementara; ambang final disepakati dengan RS/pembimbing
 
 POP_UTAMA = "utama"
-POP_SEMUA = "semua"
-LABEL_POPULASI = {
-    POP_UTAMA: "Pasien dengan kunjungan rawat jalan (komorbid dari rawat jalan)",
-    POP_SEMUA: "Semua pasien (komorbid dari semua kunjungan)",
-}
-OUTCOME_LABEL = {
-    "Y1": "Status riwayat komplikasi (Y1)",
-    "Y2": "Status riwayat rawat inap (Y2)",
-    "Y1_tanpa_ginjal": "Y1 tanpa nefropati dan CKD",
-}
 
 _PASIEN_WAJIB = ["id_pasien", "jk", "umur_pertama", "kelompok_umur_pertama",
                  "umur_tidak_wajar", "Y1", "Y2", *KOMORBID, "hari_kunjungan"]
@@ -108,32 +96,24 @@ def siapkan_tabel_analisis(pasien: pd.DataFrame, kunjungan: pd.DataFrame) -> pd.
     p["umur_tidak_wajar"] = p["umur_tidak_wajar"].astype("string").str.lower().eq("true")
     p["umur_valid"] = (~p["umur_tidak_wajar"]) & p["umur_pertama"].notna()
     p["jk"] = p["jk"].astype("string").str.strip().str.upper()
-    p["Y1_tanpa_ginjal"] = p[list(KOMPONEN_TANPA_GINJAL)].max(axis=1).astype(int)
     return p.reset_index(drop=True)
 
 
 def bangun_populasi(tabel: pd.DataFrame, nama: str) -> pd.DataFrame:
-    """Populasi analisis dengan nama kolom baku (ht, chf, ppok, pjk, jk_P, umur_per10, log2_hari)."""
-    if nama not in (POP_UTAMA, POP_SEMUA):
+    """Bangun populasi analisis sementara dari pasien dengan kunjungan rawat jalan."""
+    if nama != POP_UTAMA:
         raise ValueError(f"Populasi tidak dikenal: {nama}")
-    d = tabel[tabel["umur_valid"]].copy()
-    if nama == POP_UTAMA:
-        d = d[d["punya_rj"] == 1].copy()
-        for kmb in KOMORBID:
-            d[kmb] = d[f"{kmb}_rj"].astype(float)
-        hari = d["hari_rj"].astype(float)
-    else:
-        hari = d["hari_kunjungan"].astype(float)
+    d = tabel[tabel["umur_valid"] & tabel["punya_rj"].eq(1)].copy()
+    for kmb in KOMORBID:
+        d[kmb] = d[f"{kmb}_rj"].astype(float)
     d["jk_P"] = (d["jk"] == "P").astype(int)
     d["umur_per10"] = d["umur_pertama"] / 10.0
-    d["log2_hari"] = np.log2(hari.where(hari > 0))
     return d.reset_index(drop=True)
 
 
 def ringkasan_populasi(tabel: pd.DataFrame) -> dict:
     """Jumlah pasien yang masuk dan dikeluarkan (dilaporkan di halaman)."""
     utama = bangun_populasi(tabel, POP_UTAMA)
-    semua = bangun_populasi(tabel, POP_SEMUA)
     return {
         "n_pasien": int(len(tabel)),
         "n_umur_dikeluarkan": int((~tabel["umur_valid"]).sum()),
@@ -141,9 +121,7 @@ def ringkasan_populasi(tabel: pd.DataFrame) -> dict:
         "n_umur_kosong": int(tabel["umur_pertama"].isna().sum()),
         "n_tanpa_rj": int((tabel["punya_rj"] == 0).sum()),
         "n_utama": int(len(utama)),
-        "n_semua": int(len(semua)),
         "kasus_utama": {y: int(utama[y].sum()) for y in ("Y1", "Y2")},
-        "kasus_semua": {y: int(semua[y].sum()) for y in ("Y1", "Y2")},
     }
 
 
@@ -301,21 +279,14 @@ class HasilAnalisis:
 
 
 def jalankan_analisis(pasien: pd.DataFrame, kunjungan: pd.DataFrame) -> HasilAnalisis:
-    """Analisis Y1 dan Y2 terpisah pada dua populasi, dan model sensitivitas berlabel."""
+    """Analisis Y1 dan Y2 secara terpisah pada populasi penelitian sementara."""
     tabel_analisis = siapkan_tabel_analisis(pasien, kunjungan)
     hasil = HasilAnalisis(ringkasan=ringkasan_populasi(tabel_analisis))
-    semua_reg = []
-    for pop in (POP_UTAMA, POP_SEMUA):
-        d = bangun_populasi(tabel_analisis, pop)
-        for y in ("Y1", "Y2"):
-            m1 = regresi_logistik(d, y, FAKTOR_MODEL, "M1 utama", pop)
-            hasil.tabel[(y, pop)] = tabel_faktor(d, y, m1)
-            semua_reg.append(m1)
-            if pop == POP_UTAMA:  # frekuensi kunjungan: hanya sensitivitas bias deteksi
-                semua_reg.append(regresi_logistik(d, y, FAKTOR_MODEL + ["log2_hari"],
-                                                  "S-frekuensi: M1 + frekuensi kunjungan", pop))
-        if pop == POP_UTAMA:
-            semua_reg.append(regresi_logistik(d, "Y1_tanpa_ginjal", FAKTOR_MODEL,
-                                              "S-Y1: tanpa nefropati dan CKD", pop))
-    hasil.regresi = pd.concat(semua_reg, ignore_index=True)
+    d = bangun_populasi(tabel_analisis, POP_UTAMA)
+    hasil_regresi = []
+    for y in ("Y1", "Y2"):
+        m1 = regresi_logistik(d, y, FAKTOR_MODEL, "M1 utama", POP_UTAMA)
+        hasil.tabel[(y, POP_UTAMA)] = tabel_faktor(d, y, m1)
+        hasil_regresi.append(m1)
+    hasil.regresi = pd.concat(hasil_regresi, ignore_index=True)
     return hasil

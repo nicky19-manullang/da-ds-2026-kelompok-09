@@ -125,7 +125,7 @@ def test_umur_tidak_wajar_dan_kosong_dikeluarkan_dan_dilaporkan():
     t = f.siapkan_tabel_analisis(pasien, kun)
     r = f.ringkasan_populasi(t)
     assert r["n_umur_dikeluarkan"] == 2 and r["n_pasien"] == 100
-    assert r["n_semua"] == 98 and r["n_utama"] <= 98
+    assert r["n_utama"] <= 98
 
 
 def test_populasi_utama_hanya_pasien_dengan_rj_dan_memakai_komorbid_rj():
@@ -155,8 +155,8 @@ def test_or_kasar_sel_nol_memakai_koreksi_dan_ditandai():
 
 def test_regresi_menangkap_efek_ht_dengan_ci_dan_kasus():
     pasien, kun = _buat_data(900, seed=1, efek_ht=1.4)
-    d = f.bangun_populasi(f.siapkan_tabel_analisis(pasien, kun), f.POP_SEMUA)
-    r = f.regresi_logistik(d, "Y1", f.FAKTOR_MODEL, "M1 utama", f.POP_SEMUA).set_index("variabel")
+    d = f.bangun_populasi(f.siapkan_tabel_analisis(pasien, kun), f.POP_UTAMA)
+    r = f.regresi_logistik(d, "Y1", f.FAKTOR_MODEL, "M1 utama", f.POP_UTAMA).set_index("variabel")
     assert r.loc["ht", "or_"] > 2 and r.loc["ht", "ci_low"] > 1 and r.loc["ht", "p_value"] < 0.05
     assert r.loc["ht", "ci_low"] < r.loc["ht", "or_"] < r.loc["ht", "ci_high"]
     assert r.loc["ht", "kasus"] == int(d["Y1"].sum()) and r.loc["ht", "n"] == len(d)
@@ -166,7 +166,7 @@ def test_kegagalan_estimasi_dilaporkan_bukan_error():
     d = pd.DataFrame({"Y1": [0] * 40 + [1] * 40, "jk_P": [0] * 40 + [1] * 40,
                       "umur_per10": np.random.default_rng(0).normal(6, 1, 80),
                       "ht": 0, "chf": 0, "ppok": 0, "pjk": 0})
-    r = f.regresi_logistik(d, "Y1", f.FAKTOR_MODEL, "M1", f.POP_SEMUA)
+    r = f.regresi_logistik(d, "Y1", f.FAKTOR_MODEL, "M1", f.POP_UTAMA)
     assert len(r) == 1 and r["or_"].isna().all() and "tidak dapat diestimasi" in r["status"].iloc[0]
 
 
@@ -194,21 +194,17 @@ def test_kelompok_kecil_ditandai():
 
 
 # ------------------------------------------------------------------ analisis lengkap
-def test_jalankan_analisis_lengkap_dan_label_sensitivitas():
+def test_jalankan_analisis_hanya_menghasilkan_model_utama():
     pasien, kun = _buat_data(700, seed=5)
     h = f.jalankan_analisis(pasien, kun)
-    assert set(h.tabel) == {(y, p) for y in ("Y1", "Y2") for p in (f.POP_UTAMA, f.POP_SEMUA)}
+    assert set(h.tabel) == {(y, f.POP_UTAMA) for y in ("Y1", "Y2")}
     assert h.ringkasan["n_pasien"] == 700
-    model = set(h.regresi["model"])
-    assert {"M1 utama", "S-frekuensi: M1 + frekuensi kunjungan", "S-Y1: tanpa nefropati dan CKD"} <= model
-    # frekuensi kunjungan dan Y1 tanpa ginjal hanya pada populasi utama
-    sens = h.regresi[h.regresi["model"].str.startswith("S-")]
-    assert set(sens["populasi"]) == {f.POP_UTAMA}
-    # frekuensi kunjungan tidak pernah ada di model utama
-    utama = h.regresi[h.regresi["model"] == "M1 utama"]
-    assert "log2_hari" not in set(utama["variabel"])
-    # komponen Y1 tidak dipakai sebagai faktor
+    assert set(h.regresi["model"]) == {"M1 utama"}
+    assert set(h.regresi["populasi"]) == {f.POP_UTAMA}
+    assert set(h.regresi["outcome"]) == {"Y1", "Y2"}
     assert not any(v.startswith("ada_") for v in h.regresi["variabel"])
+    with pytest.raises(ValueError, match="Populasi tidak dikenal"):
+        f.bangun_populasi(f.siapkan_tabel_analisis(pasien, kun), "semua")
 
 
 # ------------------------------------------------------------------ halaman
@@ -220,12 +216,13 @@ def _jalankan_halaman(monkeypatch, pasien, kunjungan, timeout=90):
     return AppTest.from_file(str(HALAMAN), default_timeout=timeout).run()
 
 
-def test_halaman_jalan_dan_semua_pilihan_bisa_diganti(monkeypatch):
+def test_halaman_jalan_dan_pilihan_target_bisa_diganti(monkeypatch):
     pasien, kun = _buat_data(500, seed=7)
     at = _jalankan_halaman(monkeypatch, pasien, kun)
     assert not at.exception
-    assert len(at.tabs) == 4 and len(at.metric) == 3
-    for key, nilai in (("tabel_y", "Y2"), ("tabel_pop", "semua"), ("forest_y", "Y2"), ("sens_y", "Y2")):
+    assert len(at.tabs) == 3 and len(at.metric) == 3
+    for key in ("tabel_y", "forest_y"):
+        nilai = "Y2"
         at.radio(key=key).set_value(nilai).run()
         assert not at.exception, key
 

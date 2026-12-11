@@ -1,15 +1,15 @@
 """Tahap 06: analisis faktor (bivariat + regresi logistik) per pasien.
 
-Input : data/processed/pasien_bersih.csv  (Tahap 05, termasuk kolom *_rj)
-        data/interim/04_kunjungan_flag.csv (untuk Y1 tanpa nefropati/CKD)
+Input : data/processed/pasien_bersih.csv (Tahap 05)
+        data/processed/kunjungan_bersih.csv (Tahap 05)
 Output: data/processed/hasil_bivariat.csv
         data/processed/hasil_regresi.csv
         data/processed/06_analisis_ringkasan.txt
 
-Keputusan analisis (semua dilaporkan, tidak ada pengisian nilai kosong):
-- Populasi utama = pasien yang punya kunjungan rawat jalan (punya_rj = 1), karena
-  komorbid pasien rawat inap yang tidak pernah rawat jalan tercatat jauh lebih sedikit
-  (bias pencatatan). Komorbid yang dipakai = komorbid dari kunjungan rawat jalan (*_rj).
+Catatan implementasi sementara (tidak ada pengisian nilai kosong):
+- Populasi implementasi sementara = pasien yang punya kunjungan rawat jalan
+  (punya_rj = 1); keputusan metodologis final belum dicatat.
+- Komorbid sementara diambil dari kunjungan rawat jalan (*_rj).
 - Pasien dengan umur_tidak_wajar (< 18 tahun) atau umur pertama kosong dikeluarkan
   dari analisis (bukan diisi).
 - Hasil = asosiasi, bukan sebab-akibat.
@@ -26,7 +26,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 PASIEN_DEFAULT = ROOT / "data" / "processed" / "pasien_bersih.csv"
-FLAG_DEFAULT = ROOT / "data" / "interim" / "04_kunjungan_flag.csv"
+KUNJUNGAN_DEFAULT = ROOT / "data" / "processed" / "kunjungan_bersih.csv"
 OUT_DIR = ROOT / "data" / "processed"
 
 KOMPLIKASI = ["ada_ulkus", "ada_neuropati", "ada_retinopati", "ada_nefropati", "ada_ckd"]
@@ -39,20 +39,29 @@ LABEL = {
     "chf": "Gagal jantung (CHF)",
     "ppok": "PPOK",
     "pjk": "Penyakit jantung koroner (PJK)",
-    "log2_hari": "Frekuensi kunjungan (per 2x lipat hari kunjungan)",
 }
 MIN_SEL = 5  # kelompok < 5 pasien ditandai sel_kecil
 
 
-def siapkan(pasien: pd.DataFrame, flag: pd.DataFrame) -> pd.DataFrame:
+def siapkan(pasien: pd.DataFrame, kunjungan: pd.DataFrame) -> pd.DataFrame:
     wajib = ["id_pasien", "jk", "umur_pertama", "kelompok_umur_pertama", "umur_tidak_wajar",
              "Y1", "Y2", "punya_rj", "hari_rj", "hari_kunjungan",
              *KOMORBID, *[f"{k}_rj" for k in KOMORBID]]
     hilang = [c for c in wajib if c not in pasien]
     if hilang:
         raise ValueError("Kolom wajib tidak ada di pasien_bersih: " + ", ".join(hilang))
+    pasien = pasien.copy()
+    pasien["id_pasien"] = pasien["id_pasien"].astype("string").str.strip()
+    if pasien["id_pasien"].isna().any() or pasien["id_pasien"].eq("").any():
+        raise ValueError("id_pasien kosong di pasien_bersih.")
     if pasien["id_pasien"].duplicated().any():
         raise ValueError("id_pasien ganda di pasien_bersih.")
+    wajib_kunjungan = ["id_pasien", "layanan", *KOMPLIKASI]
+    hilang_kunjungan = [c for c in wajib_kunjungan if c not in kunjungan]
+    if hilang_kunjungan:
+        raise ValueError(
+            "Kolom wajib tidak ada di kunjungan_bersih: " + ", ".join(hilang_kunjungan)
+        )
 
     df = pasien.copy()
     df["umur_pertama"] = pd.to_numeric(df["umur_pertama"], errors="coerce")
@@ -61,20 +70,35 @@ def siapkan(pasien: pd.DataFrame, flag: pd.DataFrame) -> pd.DataFrame:
               *[f"{k}_rj" for k in KOMORBID]]:
         df[c] = pd.to_numeric(df[c], errors="coerce")
 
-    f = flag[["id_pasien", *KOMPLIKASI]].copy()
+    f = kunjungan[wajib_kunjungan].copy()
+    f["id_pasien"] = f["id_pasien"].astype("string").str.strip()
+    if f["id_pasien"].isna().any() or f["id_pasien"].eq("").any():
+        raise ValueError("id_pasien kosong di kunjungan_bersih.")
+    f["layanan"] = f["layanan"].astype("string").str.strip().str.upper()
+    if f["layanan"].isna().any() or not f["layanan"].isin(["RJ", "RI"]).all():
+        raise ValueError("layanan di kunjungan_bersih harus berisi RJ atau RI.")
+    orphan_ids = set(f["id_pasien"]) - set(df["id_pasien"])
+    if orphan_ids:
+        raise ValueError("Ada id_pasien di kunjungan_bersih yang tidak ada di pasien_bersih.")
     for c in KOMPLIKASI:
         f[c] = pd.to_numeric(f[c], errors="coerce")
+    if f[KOMPLIKASI].isna().any().any() or not f[KOMPLIKASI].isin([0, 1]).all().all():
+        raise ValueError("Flag komplikasi di kunjungan_bersih harus berisi nilai 0 atau 1.")
     per_pasien = f.groupby("id_pasien")[KOMPLIKASI].max()
     df = df.merge(per_pasien, left_on="id_pasien", right_index=True, how="left", validate="one_to_one")
     if df[KOMPLIKASI].isna().any().any():
-        raise ValueError("Ada pasien tanpa flag komplikasi pada file 04.")
+        raise ValueError("Ada pasien tanpa flag komplikasi di kunjungan_bersih.")
+    df["Y1"] = pd.to_numeric(df["Y1"], errors="coerce")
+    df["Y2"] = pd.to_numeric(df["Y2"], errors="coerce")
+    if df[["Y1", "Y2"]].isna().any().any() or not df[["Y1", "Y2"]].isin([0, 1]).all().all():
+        raise ValueError("Y1 dan Y2 di pasien_bersih harus berisi nilai 0 atau 1.")
     if (df[KOMPLIKASI].max(axis=1).astype(int) != df["Y1"].astype(int)).any():
-        raise ValueError("Y1 di pasien_bersih tidak cocok dengan flag komplikasi 04.")
-    df["Y1_tanpa_ginjal"] = df[["ada_ulkus", "ada_neuropati", "ada_retinopati"]].max(axis=1).astype(int)
+        raise ValueError("Y1 di pasien_bersih tidak cocok dengan flag komplikasi kunjungan.")
+    ri_per_pasien = f.groupby("id_pasien")["layanan"].apply(lambda values: values.eq("RI").any())
+    if (ri_per_pasien.reindex(df["id_pasien"]).astype(int).to_numpy() != df["Y2"].astype(int).to_numpy()).any():
+        raise ValueError("Y2 di pasien_bersih tidak cocok dengan layanan RI di kunjungan_bersih.")
     df["jk_P"] = df["jk"].astype(str).str.upper().str.startswith("P").astype(int)
     df["umur_per10"] = df["umur_pertama"] / 10.0
-    df["log2_hari"] = np.log2(df["hari_rj"].where(df["hari_rj"] > 0))
-    df["log2_hari_semua"] = np.log2(df["hari_kunjungan"].where(df["hari_kunjungan"] > 0))
     return df
 
 
@@ -82,7 +106,6 @@ def populasi(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
     layak = df[(~df["umur_tidak_wajar"]) & df["umur_pertama"].notna()]
     return {
         "utama (punya rawat jalan)": layak[layak["punya_rj"] == 1].copy(),
-        "semua pasien": layak.copy(),
     }
 
 
@@ -110,7 +133,7 @@ def _ringkas(x: pd.Series) -> str:
     return f"{med:.1f} [{q1:.1f}-{q3:.1f}]"
 
 
-def bivariat(df: pd.DataFrame, y: str, nama_pop: str, komorbid_sfx: str, hari_col: str) -> list[dict]:
+def bivariat(df: pd.DataFrame, y: str, nama_pop: str, komorbid_sfx: str) -> list[dict]:
     from scipy import stats
 
     baris: list[dict] = []
@@ -146,12 +169,11 @@ def bivariat(df: pd.DataFrame, y: str, nama_pop: str, komorbid_sfx: str, hari_co
         p, uji = _uji_kategori(tabel)
         tambah(LABEL[k], "Ya", int(tabel.loc[1].get(0, 0)), int(tabel.loc[1].get(1, 0)), p, uji)
 
-    # numerik: umur, hari kunjungan
-    for nama, col in [("Umur kunjungan pertama (tahun)", "umur_pertama"),
-                      ("Jumlah hari kunjungan", hari_col)]:
-        a, b = y0[col].dropna(), y1[col].dropna()
-        p = float(stats.mannwhitneyu(a, b, alternative="two-sided")[1]) if len(a) and len(b) else float("nan")
-        tambah(nama, "median [Q1-Q3]", len(a), len(b), p, "Mann-Whitney U", _ringkas(a), _ringkas(b))
+    # Numerik: umur pada kunjungan pertama.
+    a, b = y0["umur_pertama"].dropna(), y1["umur_pertama"].dropna()
+    p = float(stats.mannwhitneyu(a, b, alternative="two-sided")[1]) if len(a) and len(b) else float("nan")
+    tambah("Umur kunjungan pertama (tahun)", "median [Q1-Q3]", len(a), len(b), p,
+           "Mann-Whitney U", _ringkas(a), _ringkas(b))
     return baris
 
 
@@ -183,34 +205,26 @@ def logit(df: pd.DataFrame, y: str, xs: list[str], model: str, nama_pop: str, ca
 def jalankan(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     pops = populasi(df)
     utama = pops["utama (punya rawat jalan)"]
-    semua = pops["semua pasien"]
     biv: list[dict] = []
     reg: list[dict] = []
 
     for y in ["Y1", "Y2"]:
-        biv += bivariat(utama, y, "utama (punya rawat jalan)", "_rj", "hari_rj")
-    biv += bivariat(semua, "Y1", "sensitivitas: semua pasien (komorbid semua kunjungan)", "", "hari_kunjungan")
+        biv += bivariat(utama, y, "utama (punya rawat jalan)", "_rj")
 
     m1 = ["jk_P", "umur_per10", "ht", "chf", "ppok", "pjk"]
     # Pada populasi utama, komorbid = versi rawat jalan (*_rj). Kolom komorbid semua
     # kunjungan dibuang dulu agar tidak ada nama kolom ganda setelah diganti nama.
     u2 = utama.drop(columns=KOMORBID).rename(columns={f"{k}_rj": k for k in KOMORBID})
 
-    for y, judul in [("Y1", "Y1 komplikasi"), ("Y2", "Y2 rawat inap")]:
-        reg += logit(u2, y, m1, "M1 disesuaikan umur, jk, komorbid", "utama (punya rawat jalan)")
-        reg += logit(u2, y, m1 + ["log2_hari"], "M2 = M1 + frekuensi kunjungan RJ", "utama (punya rawat jalan)",
-                     "frekuensi kunjungan dipakai sebagai pengontrol (bias deteksi), bukan untuk ditafsirkan")
-    reg += logit(u2, "Y1_tanpa_ginjal", m1, "S1 Y1 tanpa nefropati dan CKD", "utama (punya rawat jalan)",
-                 "sensitivitas: komplikasi = ulkus/neuropati/retinopati")
-    s = semua.copy()
-    s["log2_hari"] = semua["log2_hari_semua"]
-    reg += logit(s, "Y1", m1, "S2 Y1 semua pasien (komorbid semua kunjungan)", "semua pasien",
-                 "sensitivitas: rentan bias pencatatan pasien RI tanpa RJ")
+    for y in ("Y1", "Y2"):
+        reg += logit(
+            u2, y, m1, "M1 disesuaikan umur, jk, komorbid",
+            "utama (punya rawat jalan)",
+        )
 
     ringkas = {
         "n_awal": len(df),
         "dikeluarkan_umur": int((df["umur_tidak_wajar"] | df["umur_pertama"].isna()).sum()),
-        "n_semua": len(semua),
         "n_utama": len(utama),
         "y1_utama": int(utama["Y1"].sum()),
         "y2_utama": int(utama["Y2"].sum()),
@@ -221,17 +235,21 @@ def jalankan(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Tahap 06: analisis faktor.")
     ap.add_argument("--pasien", default=str(PASIEN_DEFAULT))
-    ap.add_argument("--flag", default=str(FLAG_DEFAULT))
+    ap.add_argument("--kunjungan", default=str(KUNJUNGAN_DEFAULT))
     ap.add_argument("--out-dir", default=str(OUT_DIR))
     ap.add_argument("--expected-patients", type=int, default=1024)
     a = ap.parse_args()
-    for p in (a.pasien, a.flag):
+    for p in (a.pasien, a.kunjungan):
         if not Path(p).exists():
             sys.exit(f"Input tidak ditemukan: {p}")
     try:
-        pasien = pd.read_csv(a.pasien, encoding="utf-8-sig")
-        flag = pd.read_csv(a.flag, dtype=str, encoding="utf-8-sig")
-        df = siapkan(pasien, flag)
+        pasien = pd.read_csv(
+            a.pasien, dtype={"id_pasien": "string"}, encoding="utf-8-sig"
+        )
+        kunjungan = pd.read_csv(
+            a.kunjungan, dtype={"id_pasien": "string"}, encoding="utf-8-sig"
+        )
+        df = siapkan(pasien, kunjungan)
         if len(df) != a.expected_patients:
             sys.exit(f"Jumlah pasien {len(df)}; diharapkan {a.expected_patients}. Output tidak dibuat.")
         biv, reg, r = jalankan(df)
@@ -246,7 +264,6 @@ def main() -> None:
         "RINGKASAN TAHAP 06",
         f"Pasien awal: {r['n_awal']}; dikeluarkan (umur tidak wajar/kosong): {r['dikeluarkan_umur']}",
         f"Populasi utama (punya rawat jalan): {r['n_utama']} pasien; Y1={r['y1_utama']}; Y2={r['y2_utama']}",
-        f"Sensitivitas semua pasien: {r['n_semua']}",
         f"Baris bivariat: {len(biv)}; baris regresi: {len(reg)}",
         "Catatan: hasil adalah asosiasi, bukan sebab-akibat.",
     ]

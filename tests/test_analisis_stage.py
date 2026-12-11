@@ -30,7 +30,10 @@ def _data(n=400, seed=1):
         v = ht if k == "ht" else rng.integers(0, 2, n)
         pas[k] = v
         pas[f"{k}_rj"] = v
-    flag = pd.DataFrame({"id_pasien": pas.id_pasien})
+    flag = pd.DataFrame({
+        "id_pasien": pas.id_pasien,
+        "layanan": pas["Y2"].map({0: "RJ", 1: "RI"}),
+    })
     for c in t6.KOMPLIKASI:
         flag[c] = "0"
     flag["ada_ulkus"] = y1.astype(str)
@@ -44,12 +47,26 @@ def test_siapkan_menolak_y1_tidak_cocok():
         t6.siapkan(pas, flag)
 
 
+def test_siapkan_menolak_y2_tidak_cocok_dengan_layanan_ri():
+    pas, flag = _data()
+    pas.loc[0, "Y2"] = 1 - pas.loc[0, "Y2"]
+    with pytest.raises(ValueError, match="Y2"):
+        t6.siapkan(pas, flag)
+
+
+def test_siapkan_menolak_kunjungan_tanpa_id_pasien_di_tabel_pasien():
+    pas, kunjungan = _data()
+    kunjungan.loc[0, "id_pasien"] = "P9999"
+    with pytest.raises(ValueError, match="tidak ada di pasien_bersih"):
+        t6.siapkan(pas, kunjungan)
+
+
 def test_pasien_umur_tidak_wajar_dikeluarkan():
     pas, flag = _data()
     pas.loc[0, "umur_tidak_wajar"] = True
     pas.loc[1, "umur_pertama"] = np.nan
     df = t6.siapkan(pas, flag)
-    assert len(t6.populasi(df)["semua pasien"]) == len(pas) - 2
+    assert len(t6.populasi(df)["utama (punya rawat jalan)"]) == len(pas) - 2
 
 
 def test_regresi_mendeteksi_ht_dan_or_wajar():
@@ -60,6 +77,10 @@ def test_regresi_mendeteksi_ht_dan_or_wajar():
     assert ht.OR > 1.5 and ht.ci_low < ht.OR < ht.ci_high and ht.p_value < 0.05
     assert ringkas["n_utama"] == len(pas)
     assert {"Y1", "Y2"} <= set(biv.outcome)
+    assert set(reg.outcome) == {"Y1", "Y2"}
+    assert set(reg.model) == {"M1 disesuaikan umur, jk, komorbid"}
+    assert set(reg.populasi) == {"utama (punya rawat jalan)"}
+    assert "log2_hari" not in set(reg.variabel)
 
 
 def test_pasien_tanpa_rj_tidak_masuk_populasi_utama():
@@ -70,5 +91,5 @@ def test_pasien_tanpa_rj_tidak_masuk_populasi_utama():
     pas.loc[:49, "hari_rj"] = 0
     df = t6.siapkan(pas, flag)
     pops = t6.populasi(df)
+    assert set(pops) == {"utama (punya rawat jalan)"}
     assert len(pops["utama (punya rawat jalan)"]) == len(pas) - 50
-    assert len(pops["semua pasien"]) == len(pas)

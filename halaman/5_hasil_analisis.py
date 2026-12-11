@@ -33,7 +33,7 @@ OUTCOME = {
         "definisi": "Pernah tercatat dalam layanan rawat inap.",
     },
 }
-URUT_VARIABEL = ["jk_P", "umur_per10", "ht", "chf", "ppok", "pjk", "log2_hari"]
+URUT_VARIABEL = ["jk_P", "umur_per10", "ht", "chf", "ppok", "pjk"]
 WARNA_SIGNIFIKAN = "#1f77b4"
 WARNA_TIDAK = "#8c8c8c"
 
@@ -93,6 +93,12 @@ if hilang:
 
 biv = muat(str(BIVARIAT), BIVARIAT.stat().st_mtime)
 reg = muat(str(REGRESI), REGRESI.stat().st_mtime)
+biv = biv[biv["populasi"] == POP_UTAMA]
+reg = reg[
+    reg["populasi"].eq(POP_UTAMA)
+    & reg["outcome"].isin(["Y1", "Y2"])
+    & reg["model"].eq("M1 disesuaikan umur, jk, komorbid")
+]
 
 utama_reg = reg[reg["populasi"] == POP_UTAMA]
 n_utama = int(utama_reg["n"].max()) if not utama_reg.empty else 0
@@ -106,11 +112,12 @@ c3.metric("Pernah rawat inap (Y2)", f"{n_y2} ({100 * n_y2 / n_utama:.0f}%)")
 st.caption(
     "Pasien dengan umur tidak wajar atau umur kosong dikeluarkan dari analisis (tidak diisi). "
     "Komorbid pada analisis utama diambil dari kunjungan rawat jalan. "
+    "Pilihan populasi dan eksklusi ini masih sementara; rujuk `docs/keputusan.md`. "
     "Jumlah pasien adalah perkiraan karena identitas disamarkan."
 )
 
-tab_tabel, tab_reg, tab_sens, tab_batas = st.tabs(
-    ["Tabel perbandingan", "Regresi logistik", "Sensitivitas", "Keterbatasan"]
+tab_tabel, tab_reg, tab_batas = st.tabs(
+    ["Tabel perbandingan", "Regresi logistik", "Keterbatasan"]
 )
 
 # ------------------------------------------------------------------ 1. tabel perbandingan
@@ -210,7 +217,7 @@ with tab_reg:
         st.caption(
             f"n = {int(m['n'].iloc[0])}, kejadian = {int(m['n_kejadian'].iloc[0])}, "
             f"kejadian per variabel (EPV) = {m['epv'].iloc[0]}. "
-            "Umur dalam per +10 tahun; frekuensi kunjungan dalam per 2x lipat hari kunjungan."
+            "Umur dinyatakan per kenaikan 10 tahun. Frekuensi kunjungan tidak dimasukkan ke model."
         )
         if m["catatan"].astype(str).str.len().gt(3).any():
             st.info(str(m["catatan"].dropna().iloc[0]))
@@ -219,59 +226,8 @@ with tab_reg:
         )[["Variabel", "OR (95% CI)", "Nilai p"]]
         tampil_tabel(tab)
 
-# ------------------------------------------------------------------ 3. sensitivitas
-with tab_sens:
-    st.markdown(
-        "Apakah kesimpulan komplikasi (Y1) bertahan jika definisinya atau populasinya diubah? "
-        "Semua model memakai variabel yang sama seperti M1."
-    )
-    skenario = {
-        "Utama (M1)": reg[(reg["outcome"] == "Y1") & reg["model"].str.startswith("M1")],
-        "Tanpa nefropati dan CKD": reg[reg["outcome"] == "Y1_tanpa_ginjal"],
-        "Semua pasien, komorbid semua kunjungan": reg[reg["model"].str.startswith("S2")],
-    }
-    skenario = {k: v[v["OR"].notna()] for k, v in skenario.items() if not v.empty}
-    if not skenario:
-        st.warning("Hasil sensitivitas tidak tersedia.")
-    else:
-        variabel = [v for v in URUT_VARIABEL if v in set(pd.concat(skenario.values())["variabel"]) and v != "log2_hari"]
-        label = {v: pd.concat(skenario.values()).query("variabel == @v")["label"].iloc[0] for v in variabel}
-        warna = ["#1f77b4", "#ff7f0e", "#2ca02c"]
-        offset = np.linspace(-0.25, 0.25, len(skenario))
-        fig = go.Figure()
-        fig.add_vline(x=1, line_dash="dash", line_color="#999999")
-        for (nama, df), off, wr in zip(skenario.items(), offset, warna):
-            df = df.set_index("variabel").reindex(variabel).dropna(subset=["OR"])
-            ypos = [variabel.index(v) + off for v in df.index]
-            fig.add_trace(
-                go.Scatter(
-                    x=df["OR"], y=ypos, mode="markers", name=f"{nama} (n={int(df['n'].iloc[0])})",
-                    marker=dict(size=9, color=wr),
-                    error_x=dict(type="data", symmetric=False, array=(df["ci_high"] - df["OR"]).tolist(),
-                                 arrayminus=(df["OR"] - df["ci_low"]).tolist(), color=wr, thickness=1.5),
-                    customdata=np.stack([df["ci_low"], df["ci_high"], df["p_value"]], axis=-1),
-                    hovertemplate=nama + "<br>OR %{x:.2f} (%{customdata[0]:.2f}-%{customdata[1]:.2f})"
-                    "<br>p = %{customdata[2]:.3f}<extra></extra>",
-                )
-            )
-        fig.update_yaxes(tickvals=list(range(len(variabel))), ticktext=[label[v] for v in variabel],
-                         autorange="reversed")
-        fig.update_xaxes(type="log", title="Odds ratio (skala log)",
-                         tickvals=[0.25, 0.5, 1, 2, 4, 8], ticktext=["0,25", "0,5", "1", "2", "4", "8"])
-        fig.update_layout(height=520, legend=dict(orientation="h", y=-0.2), margin=dict(l=10, r=10, t=20, b=10))
-        tampil_grafik(fig)
-        st.caption(
-            "Jika titik dan garis ketiga skenario searah dan sama-sama menjauhi garis 1, "
-            "kesimpulannya kuat terhadap definisi komplikasi dan pemilihan populasi."
-        )
-
 # ------------------------------------------------------------------ 4. keterbatasan
 with tab_batas:
-    ht = {}
-    for kode in ("M1", "M2"):
-        r = utama_reg[(utama_reg["outcome"] == "Y1") & utama_reg["model"].str.startswith(kode) & (utama_reg["variabel"] == "ht")]
-        if not r.empty and r["OR"].notna().all():
-            ht[kode] = r.iloc[0]
     st.warning(
         "**Hasil adalah asosiasi, bukan sebab-akibat.** Data berasal dari satu rumah sakit dan "
         "bersifat observasional, sehingga faktor yang berhubungan belum tentu menyebabkan komplikasi atau rawat inap."
@@ -283,8 +239,8 @@ with tab_batas:
 - **Komorbid dari catatan administrasi.** HT, CHF, PPOK, dan PJK hanya diketahui jika dicatat sebagai diagnosis
   pada suatu kunjungan. Penyakit yang ada tetapi tidak dicatat dianggap tidak ada.
 - **Bias deteksi pada pasien dengan sedikit kunjungan.** Pasien yang sering datang punya lebih banyak kesempatan
-  untuk dicatat memiliki komplikasi dan komorbid. Sebanyak 414 pasien hanya sekali datang.
-- **Pasien rawat inap tanpa rawat jalan (121 pasien)** komorbidnya jauh lebih sedikit tercatat, sehingga analisis
+  untuk dicatat memiliki komplikasi dan komorbid.
+- **Pasien rawat inap tanpa rawat jalan** komorbidnya dapat lebih sedikit tercatat, sehingga analisis
   utama hanya memakai pasien yang punya kunjungan rawat jalan.
 - **Pemetaan diagnosis dan identitas pasien.** Komplikasi dan komorbid ditentukan dari teks diagnosis yang
   dipetakan ke kategori; pemetaan ini belum divalidasi klinis. Pasien digabung dari identitas yang disamarkan,
@@ -292,16 +248,3 @@ with tab_batas:
 - **Pasien umur tidak wajar (< 18 tahun) dan umur kosong** dikeluarkan dari analisis.
         """
     )
-    if "M1" in ht and "M2" in ht:
-        a, b = ht["M1"], ht["M2"]
-
-        def d2(x) -> str:
-            return f"{x:.2f}".replace(".", ",")
-
-        st.info(
-            "**Contoh bias deteksi pada data ini:** OR hipertensi untuk komplikasi adalah "
-            f"{d2(a['OR'])} ({d2(a['ci_low'])}-{d2(a['ci_high'])}) pada model M1, dan menjadi "
-            f"{d2(b['OR'])} ({d2(b['ci_low'])}-{d2(b['ci_high'])}) setelah frekuensi kunjungan dikontrol (M2). "
-            "Sebagian hubungan pada M1 kemungkinan mencerminkan seberapa sering pasien tercatat, "
-            "bukan pengaruh hipertensi itu sendiri."
-        )

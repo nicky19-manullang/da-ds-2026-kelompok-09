@@ -199,7 +199,7 @@ def main():
             {
                 "Komponen": "hari_kunjungan",
                 "Keputusan awal": "Tidak menjadi X utama",
-                "Alasan/catatan": "Tinjau sebagai indikator lama/intensitas pengamatan dan analisis sensitivitas.",
+                "Alasan/catatan": "Evaluasi tambahan hanya setelah metode disetujui dan dicatat.",
             },
         ]
     )

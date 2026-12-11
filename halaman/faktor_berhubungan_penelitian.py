@@ -9,9 +9,6 @@ from utils import angka, gaya_dashboard, gaya_grafik, muat_data_penelitian, pers
 BIRU = "#2E86AB"
 ABU = "#8C8C8C"
 OUTCOME = {"Y1": "Status riwayat komplikasi (Y1)", "Y2": "Status riwayat rawat inap (Y2)"}
-SKENARIO_WARNA = ["#2E86AB", "#E4572E", "#F2A541", "#6C757D"]
-
-
 @st.cache_data(show_spinner="Menghitung analisis faktor...")
 def _hitung(pasien, kunjungan):
     return fk.jalankan_analisis(pasien, kunjungan)
@@ -136,23 +133,22 @@ def main():
         f"{angka(r['n_umur_dikeluarkan'])} pasien dikeluarkan dari analisis karena umur tidak wajar "
         f"({angka(r['n_umur_tidak_wajar'])}) atau umur pertama kosong ({angka(r['n_umur_kosong'])}); "
         "tidak ada nilai yang diisi. "
-        f"{angka(r['n_tanpa_rj'])} pasien tanpa kunjungan rawat jalan tidak masuk analisis utama, tetapi "
-        "tetap ada pada analisis pembanding (semua pasien). Halaman ini tidak memiliki filter tahun atau "
+        f"{angka(r['n_tanpa_rj'])} pasien tanpa kunjungan rawat jalan tidak masuk analisis utama sementara. "
+        "Pilihan populasi/eksklusi belum final dan harus disetujui di `docs/keputusan.md`. "
+        "Halaman ini tidak memiliki filter tahun atau "
         "layanan: Y1 dan Y2 selalu dihitung dari seluruh riwayat pasien."
     )
 
-    tab_tabel, tab_forest, tab_sens, tab_batas = st.tabs(
-        ["Tabel faktor", "Forest plot", "Analisis sensitivitas", "Keterbatasan"]
+    tab_tabel, tab_forest, tab_batas = st.tabs(
+        ["Tabel faktor", "Forest plot", "Keterbatasan"]
     )
 
     with tab_tabel:
         y = st.radio("Hasil", ["Y1", "Y2"], format_func=OUTCOME.get, horizontal=True, key="tabel_y")
-        pop = st.radio("Populasi", [fk.POP_UTAMA, fk.POP_SEMUA], format_func=fk.LABEL_POPULASI.get,
-                       horizontal=True, key="tabel_pop")
-        m1 = hasil.regresi[(hasil.regresi["outcome"] == y) & (hasil.regresi["populasi"] == pop)
+        m1 = hasil.regresi[(hasil.regresi["outcome"] == y) & (hasil.regresi["populasi"] == fk.POP_UTAMA)
                            & (hasil.regresi["model"] == "M1 utama")]
         _peringatan_model(m1)
-        _tabel(_tabel_tampil(hasil.tabel[(y, pop)]))
+        _tabel(_tabel_tampil(hasil.tabel[(y, fk.POP_UTAMA)]))
         st.caption(
             f"n = {angka(m1['n'].iloc[0])}, kasus = {angka(m1['kasus'].iloc[0])}. "
             "OR disesuaikan berasal dari satu model regresi logistik yang memuat jenis kelamin, umur "
@@ -164,9 +160,7 @@ def main():
 
     with tab_forest:
         y = st.radio("Hasil", ["Y1", "Y2"], format_func=OUTCOME.get, horizontal=True, key="forest_y")
-        pop = st.radio("Populasi", [fk.POP_UTAMA, fk.POP_SEMUA], format_func=fk.LABEL_POPULASI.get,
-                       horizontal=True, key="forest_pop")
-        m1 = hasil.regresi[(hasil.regresi["outcome"] == y) & (hasil.regresi["populasi"] == pop)
+        m1 = hasil.regresi[(hasil.regresi["outcome"] == y) & (hasil.regresi["populasi"] == fk.POP_UTAMA)
                            & (hasil.regresi["model"] == "M1 utama")]
         _peringatan_model(m1)
         if m1["or_"].notna().any():
@@ -178,61 +172,6 @@ def main():
                 f"n = {angka(m1['n'].iloc[0])}, kasus = {angka(m1['kasus'].iloc[0])}. Biru = interval "
                 "kepercayaan tidak memuat 1. OR > 1: peluang status riwayat tercatat lebih tinggi pada kelompok "
                 "tersebut setelah faktor lain dalam model disesuaikan."
-            )
-
-    with tab_sens:
-        st.info(
-            "Analisis sensitivitas berikut berstatus **usulan**: definisi dan populasinya menunggu "
-            "persetujuan tim dan pembimbing di `docs/keputusan.md`. Model utama tidak bergantung padanya."
-        )
-        y = st.radio("Hasil", ["Y1", "Y2"], format_func=OUTCOME.get, horizontal=True, key="sens_y")
-        reg = hasil.regresi
-        skenario = {
-            "Model utama (populasi rawat jalan)": reg[(reg["outcome"] == y) & (reg["populasi"] == fk.POP_UTAMA)
-                                                      & (reg["model"] == "M1 utama")],
-            "Semua pasien (komorbid dari semua kunjungan)": reg[(reg["outcome"] == y)
-                                                                & (reg["populasi"] == fk.POP_SEMUA)
-                                                                & (reg["model"] == "M1 utama")],
-            "Ditambah frekuensi kunjungan rawat jalan": reg[(reg["outcome"] == y)
-                                                            & (reg["model"].str.startswith("S-frekuensi"))],
-        }
-        if y == "Y1":
-            skenario["Y1 tanpa nefropati dan CKD"] = reg[reg["outcome"] == "Y1_tanpa_ginjal"]
-        skenario = {k: v[v["or_"].notna() & v["variabel"].isin(fk.FAKTOR_MODEL)] for k, v in skenario.items()}
-        skenario = {k: v for k, v in skenario.items() if not v.empty}
-        if not skenario:
-            st.warning("Tidak ada model sensitivitas yang dapat dihitung.")
-        else:
-            variabel = list(fk.FAKTOR_MODEL)
-            fig = go.Figure()
-            fig.add_vline(x=1, line_dash="dash", line_color="#999999")
-            offset = np.linspace(-0.27, 0.27, len(skenario))
-            for (nama, df), off, warna in zip(skenario.items(), offset, SKENARIO_WARNA):
-                df = df.set_index("variabel").reindex(variabel).dropna(subset=["or_"])
-                fig.add_trace(go.Scatter(
-                    x=df["or_"], y=[variabel.index(v) + off for v in df.index], mode="markers",
-                    name=f"{nama} (n={angka(df['n'].iloc[0])})", marker={"size": 9, "color": warna},
-                    error_x={"type": "data", "symmetric": False, "array": (df["ci_high"] - df["or_"]).tolist(),
-                             "arrayminus": (df["or_"] - df["ci_low"]).tolist(), "color": warna, "thickness": 1.5},
-                    customdata=np.stack([df["ci_low"], df["ci_high"], df["p_value"]], axis=-1),
-                    hovertemplate=nama + "<br>OR %{x:.2f} (%{customdata[0]:.2f}-%{customdata[1]:.2f})"
-                                  "<br>p = %{customdata[2]:.3f}<extra></extra>"))
-            fig.update_yaxes(tickvals=list(range(len(variabel))),
-                             ticktext=[fk.LABEL_FAKTOR[v] for v in variabel], autorange="reversed")
-            fig.update_xaxes(type="log", title="Odds ratio (skala log)",
-                             tickvals=[0.25, 0.5, 1, 2, 4, 8], ticktext=["0,25", "0,5", "1", "2", "4", "8"])
-            fig.update_layout(legend={"orientation": "h", "y": -0.25})
-            _grafik(fig, height=560)
-            baris = []
-            for nama, df in skenario.items():
-                for x in df.itertuples():
-                    baris.append({"Skenario": nama, "Faktor": x.label, "OR (95% CI)": _or(x.or_, x.ci_low, x.ci_high),
-                                  "Nilai p": _p(x.p_value), "n": angka(x.n), "Kasus": angka(x.kasus)})
-            _tabel(pd.DataFrame(baris))
-            st.caption(
-                "Jika ketiga atau keempat skenario searah, kesimpulan tidak bergantung pada definisi atau populasi "
-                "yang dipilih. Frekuensi kunjungan hanya dipakai di sini sebagai pemeriksaan bias deteksi, bukan "
-                "sebagai kontrol utama."
             )
 
     with tab_batas:
@@ -251,22 +190,8 @@ def main():
   analisis utama memakai pasien dengan kunjungan rawat jalan dan komorbid dari kunjungan rawat jalan.
 - **Pemetaan diagnosis belum divalidasi klinis** dan jumlah pasien merupakan perkiraan karena identitas
   disamarkan. Komponen Y1 tidak dipakai sebagai faktor.
-- **Sensitivitas** (frekuensi kunjungan, definisi Y1 alternatif) berstatus usulan sampai disetujui di
-  `docs/keputusan.md`.
             """
         )
-        reg = hasil.regresi
-        m = reg[(reg["outcome"] == "Y1") & (reg["populasi"] == fk.POP_UTAMA) & (reg["variabel"] == "ht")]
-        a = m[m["model"] == "M1 utama"]
-        b = m[m["model"].str.startswith("S-frekuensi")]
-        if not a.empty and not b.empty and a["or_"].notna().all() and b["or_"].notna().all():
-            a, b = a.iloc[0], b.iloc[0]
-            st.info(
-                f"**Contoh bias deteksi pada data ini:** OR hipertensi untuk Y1 adalah "
-                f"{_or(a.or_, a.ci_low, a.ci_high)} pada model utama dan {_or(b.or_, b.ci_low, b.ci_high)} setelah "
-                "frekuensi kunjungan ditambahkan. Perubahan ini menunjukkan bahwa sebagian hubungan pada model "
-                "utama mungkin mencerminkan seberapa sering pasien tercatat."
-            )
 
 
 main()
