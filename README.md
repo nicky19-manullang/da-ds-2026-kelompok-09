@@ -52,14 +52,15 @@ memprediksi kejadian masa depan.
 
 ## Dashboard penelitian
 
-Jalankan aplikasi dengan `streamlit run app.py`. Navigasi utama berisi halaman
+Jalankan aplikasi dengan `streamlit run app.py`. Navigasi penelitian berisi
 Kesiapan Data Y1/Y2, Ringkasan Deskriptif, Profil Pasien Penelitian, Komorbid dan
-Komplikasi, serta Faktor yang Berhubungan. Halaman penelitian membaca keluaran
-Tahap 05 dan tidak menggunakan fallback data demo.
+Komplikasi, Faktor yang Berhubungan, Model Klasifikasi Y1/Y2, Tentang Data dan
+Metode, serta Kualitas Data. Halaman penelitian membaca keluaran Tahap 05 dan tidak
+menggunakan fallback data demo.
 
-Kode prototipe lama tetap tersedia untuk keperluan pengembangan, tetapi tidak
-termasuk navigasi atau alur hasil penelitian. Jangan gunakan data simulasi untuk
-menyimpulkan temuan penelitian.
+Kode prototipe lama tetap tersedia di repositori, tetapi tidak ditampilkan dalam
+navigasi aplikasi penelitian. Jangan gunakan data simulasi dari prototipe lama
+untuk menyimpulkan temuan penelitian.
 
 ## Data dan privasi
 
