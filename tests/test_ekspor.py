@@ -68,6 +68,17 @@ class EksporTests(unittest.TestCase):
 
         self.assertEqual(result.loc[result["kelompok"] == "Laki-laki", "pasien"].iloc[0], ex.MARKER)
 
+    def test_secondary_suppression_hides_counts_and_percentages_too(self):
+        data = _pasien([("L", "40-49", 0, 0, 0, 100), ("L", "<40", 0, 1, 0, 11),
+                        ("L", "<40", 0, 0, 0, 47), ("P", "TIDAK DIKETAHUI", 0, 0, 0, 1)])
+        result = ex.ringkasan_agregat(data)
+        umur = result[result["tabel"] == "Kelompok umur pertama"].set_index("kelompok")
+
+        for kelompok in ("<40", "TIDAK DIKETAHUI"):
+            for kolom in ("pasien", "y1_n", "y1_persen", "y2_n", "y2_persen"):
+                self.assertEqual(umur.loc[kelompok, kolom], ex.MARKER, (kelompok, kolom))
+        self.assertEqual(umur.loc["40-49", "pasien"], 100)
+
     def test_guard_rejects_identity_columns(self):
         bad = ex.ringkasan_agregat(self.pasien).assign(id_pasien="P1")
 
