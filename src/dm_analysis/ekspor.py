@@ -1,4 +1,9 @@
-"""Ringkasan agregat untuk diunduh"""
+"""Ringkasan agregat untuk diunduh, dengan penyamaran kelompok kecil.
+
+Hanya angka agregat dari tabel Tahap 05 yang dikeluarkan: tidak ada id_pasien, nama,
+diagnosis mentah, atau baris individual. Ambang penyamaran ``AMBANG_KELOMPOK_KECIL`` bersifat
+SEMENTARA; nilai final harus disepakati dengan RS/pembimbing dan dicatat di docs/keputusan.md.
+"""
 from __future__ import annotations
 
 import pandas as pd
@@ -47,15 +52,25 @@ def _baris(tabel: str, kelompok: str, subset: pd.DataFrame, ambang: int) -> dict
     return baris
 
 
+def _samarkan_baris(baris: dict) -> None:
+    """Samarkan penyebut beserta seluruh angka turunannya (n dan persen)."""
+    baris["pasien"] = MARKER
+    for kolom in ("y1_n", "y1_persen", "y2_n", "y2_persen"):
+        baris[kolom] = MARKER
+
+
 def _samarkan_penyebut(rows: list[dict], ambang: int, partisi: bool) -> list[dict]:
-    """Samarkan penyebut kecil; pada tabel partisi, samarkan satu pasangan agar tak dapat dihitung balik."""
+    """Samarkan penyebut kecil; pada tabel partisi, samarkan satu pasangan agar tak dapat dihitung balik.
+
+    Angka n dan persen ikut disamarkan, karena n dan persen bersama-sama membuka penyebut.
+    """
     kecil = [r for r in rows if isinstance(r["pasien"], int) and _kecil(r["pasien"], ambang)]
     for r in kecil:
-        r["pasien"] = MARKER
+        _samarkan_baris(r)
     if partisi and len(kecil) == 1:
         sisa = [r for r in rows if isinstance(r["pasien"], int)]
         if sisa:
-            min(sisa, key=lambda r: r["pasien"])["pasien"] = MARKER
+            _samarkan_baris(min(sisa, key=lambda r: r["pasien"]))
     return rows
 
 
