@@ -88,6 +88,7 @@ def _tampilkan_grafik(data, sumbu):
 def main():
     gaya_dashboard()
     st.title("Komorbid dan Komplikasi")
+    st.caption("Data berasal dari register satu rumah sakit (RSUD Porsea) dan menunjukkan status riwayat yang tercatat.")
     st.caption(
         "Angka menunjukkan status riwayat yang tercatat selama periode data, "
         "bukan insidensi atau prediksi kejadian masa depan. Komorbid dan komponen "

@@ -7,12 +7,13 @@ from src.dm_analysis.readiness import (
     event_per_feature,
     missing_data_summary,
     quality_flag_summary,
-    target_summary,
     target_overlap,
     y1_by_observation_days,
 )
 from utils import angka, gaya_dashboard, gaya_grafik, muat_data_penelitian, persen
 
+REFERENCE_PATIENTS = 1024
+REFERENCE_VISITS = 5258
 MISSING_COLUMNS = [
     "umur_pertama",
     "jk",
@@ -38,6 +39,7 @@ def _status_check(label: str, siap: bool, detail: str) -> dict[str, str]:
 def main():
     gaya_dashboard()
     st.title("Kesiapan data penelitian Y1/Y2")
+    st.caption("Data berasal dari register satu rumah sakit (RSUD Porsea) dan menunjukkan status riwayat yang tercatat.")
     st.caption(
         "Pemeriksaan kelayakan deskriptif dan kesiapan awal pemodelan dari keluaran "
         "Tahap 05. Angka ini menggambarkan status yang tercatat, bukan diagnosis "
@@ -79,7 +81,10 @@ def main():
     metrik[1].metric("Kunjungan", angka(n_kunjungan))
     metrik[2].metric("Periode mulai", tanggal_awal.strftime("%d-%m-%Y"))
     metrik[3].metric("Periode akhir", tanggal_akhir.strftime("%d-%m-%Y"))
-    st.caption("Cakupan dihitung langsung dari keluaran Tahap 05.")
+    st.caption(
+        f"Acuan keluaran Tahap 05: {angka(REFERENCE_PATIENTS)} pasien dan "
+        f"{angka(REFERENCE_VISITS)} kunjungan."
+    )
     layanan["Persentase"] = layanan["Persentase"].map(lambda value: persen(value))
     st.dataframe(layanan, hide_index=True, use_container_width=True)
 
@@ -92,13 +97,11 @@ def main():
         "bukan kejadian baru atau prediksi masa depan."
     )
     target_cols = st.columns(2)
-    targets = target_summary(pasien).set_index("Target")
     for column, label in (("Y1", "Riwayat komplikasi (Y1)"), ("Y2", "Riwayat rawat inap (Y2)")):
-        jumlah = int(targets.loc[column, "Kejadian positif"])
-        penyebut = int(targets.loc[column, "N pasien"])
-        proporsi = targets.loc[column, "Persentase"]
+        jumlah = int(pasien[column].sum())
+        proporsi = 100 * jumlah / n_pasien if n_pasien else 0
         target_cols[0 if column == "Y1" else 1].metric(
-            label, f"{angka(jumlah)}/{angka(penyebut)} ({persen(proporsi)})"
+            label, f"{angka(jumlah)} ({persen(proporsi)})"
         )
 
     overlap = target_overlap(pasien).rename(
@@ -199,7 +202,7 @@ def main():
             {
                 "Komponen": "hari_kunjungan",
                 "Keputusan awal": "Tidak menjadi X utama",
-                "Alasan/catatan": "Evaluasi tambahan hanya setelah metode disetujui dan dicatat.",
+                "Alasan/catatan": "Tinjau sebagai indikator lama/intensitas pengamatan dan analisis sensitivitas.",
             },
         ]
     )
@@ -264,8 +267,13 @@ def main():
         _status_check(
             "Tabel Tahap 05 dan skema",
             n_pasien > 0 and n_kunjungan > 0,
-            f"Loader memvalidasi {angka(n_pasien)} pasien dan "
-            f"{angka(n_kunjungan)} kunjungan.",
+            "Loader berhasil memvalidasi tabel pasien dan kunjungan.",
+        ),
+        _status_check(
+            "Jumlah pasien dan kunjungan sesuai acuan",
+            n_pasien == REFERENCE_PATIENTS and n_kunjungan == REFERENCE_VISITS,
+            f"Acuan {angka(REFERENCE_PATIENTS)} pasien dan {angka(REFERENCE_VISITS)} kunjungan; "
+            f"terbaca {angka(n_pasien)} dan {angka(n_kunjungan)}.",
         ),
         _status_check(
             "Data umur",

@@ -33,6 +33,21 @@ halaman = st.navigation({
             icon=":material/analytics:",
         ),
         st.Page(
+            "halaman/model_klasifikasi.py",
+            title="Model Klasifikasi Y1/Y2",
+            icon=":material/science:",
+        ),
+        st.Page(
+            "halaman/tentang_data_metode.py",
+            title="Tentang Data dan Metode",
+            icon=":material/menu_book:",
+        ),
+        st.Page(
+            "halaman/kualitas_data_penelitian.py",
+            title="Kualitas Data",
+            icon=":material/rule:",
+        ),
+        st.Page(
             "halaman/unduh_ringkasan.py",
             title="Unduh Ringkasan Agregat",
             icon=":material/download:",
