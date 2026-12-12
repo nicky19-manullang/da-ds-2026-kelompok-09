@@ -57,7 +57,4 @@ def sign_in(email: str, password: str) -> dict:
 
 
 def sign_out(access_token: Optional[str] = None) -> None:
-    try:
-        get_client(access_token).auth.sign_out()
-    except Exception:
-        pass
+    get_client(access_token).auth.sign_out()

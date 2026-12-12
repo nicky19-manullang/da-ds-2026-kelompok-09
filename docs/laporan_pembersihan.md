@@ -126,9 +126,10 @@ ringkasan historis ini dan tidak dapat direproduksi dari snapshot lokal saat ini
 Pemrosesan in-memory Tahap 04 dari sumber anonim dengan mapping lokal yang telah
 dikonfirmasi disetujui menghasilkan flag yang sama dengan snapshot Tahap 04
 tersimpan; Tahap 05 menghasilkan 1.024 pasien, 5.258 kunjungan, Y1=305, dan
-Y2=249, cocok dengan CSV Tahap 05 lokal. Gunakan 305 hanya sebagai hitungan yang
-dapat direproduksi untuk snapshot lokal tersebut, bukan sebagai hasil final
-penelitian, sampai sumber/periode observasi dan selisih historis dipastikan.
+Y2=249, cocok dengan CSV Tahap 05 lokal. Sumber berperiode 2023–2025 dan
+mapping telah dikonfirmasi pengguna; gunakan 305/249 sebagai hasil operasional
+resmi untuk snapshot proyek saat ini. Angka 323 tetap tercatat di bagian ini
+hanya sebagai nilai historis superseded; penyebab selisihnya tidak diketahui.
 
 ### Keputusan dan keterbatasan
 

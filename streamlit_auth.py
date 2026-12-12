@@ -3,14 +3,27 @@ from __future__ import annotations
 import os
 
 import streamlit as st
+from streamlit.errors import StreamlitSecretNotFoundError
 from dotenv import load_dotenv
+
+
+def _setting(name: str) -> str | None:
+    value = os.getenv(name)
+    if value:
+        return value
+    try:
+        return st.secrets.get(name)
+    except StreamlitSecretNotFoundError:
+        return None
 
 
 def init_supabase():
     load_dotenv()
-    url, key = os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY")
+    url, key = _setting("SUPABASE_URL"), _setting("SUPABASE_KEY")
+    backend = _setting("RESEARCH_DATA_BACKEND") or "local"
     st.session_state.pop("supabase_client", None)
     st.session_state.pop("supabase_init_error", None)
+    st.session_state["research_data_backend"] = backend.strip().lower()
 
     if not url or not key:
         st.session_state.pop("user", None)

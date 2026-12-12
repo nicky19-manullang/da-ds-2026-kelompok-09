@@ -4,7 +4,14 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.dm_analysis import faktor as fk
-from utils import angka, gaya_dashboard, gaya_grafik, muat_data_penelitian, persen
+from utils import (
+    ResearchDataAccessError,
+    angka,
+    gaya_dashboard,
+    gaya_grafik,
+    muat_data_penelitian,
+    persen,
+)
 
 BIRU = "#2E86AB"
 ABU = "#8C8C8C"
@@ -61,21 +68,24 @@ def _tabel_tampil(t):
             n_txt, kasus_txt = angka(r.n), f"{angka(r.kasus)} dari {angka(r.n)}"
         else:
             n_txt, kasus_txt = angka(r.n), f"{angka(r.kasus)} dari {angka(r.n)} ({persen(r.persen_kasus)})"
-        if r.referensi:
-            kasar = adj = "1,00 (referensi)"
-        elif kecil:
+        if kecil:
             kasar = adj = "-"
+        elif r.referensi:
+            kasar = adj = "1,00 (referensi)"
         else:
             kasar = _or(r.or_kasar, r.kasar_low, r.kasar_high) + (" †" if r.koreksi_sel_nol else "")
             adj = _or(r.or_adj, r.adj_low, r.adj_high)
         baris.append({
             "Faktor": r.faktor, "Kategori": r.kategori, "Kasus dari n (%)": kasus_txt,
             "OR kasar (95% CI)": kasar, "OR disesuaikan (95% CI)": adj,
-            "Nilai p": _p(r.p_bivariat), "Uji": r.uji,
+            "p bivariat": "-" if kecil else _p(r.p_bivariat),
+            "p OR kasar": "-" if kecil else _p(r.p_kasar),
+            "p M1 (disesuaikan)": "-" if kecil else _p(r.p_adj),
+            "Uji bivariat": r.uji,
         })
     df = pd.DataFrame(baris)
     ulang = df["Faktor"].eq(df["Faktor"].shift())
-    df.loc[ulang, ["Faktor", "Nilai p", "Uji"]] = ""
+    df.loc[ulang, ["Faktor", "p bivariat", "Uji bivariat"]] = ""
     return df
 
 
@@ -112,6 +122,9 @@ def main():
 
     try:
         pasien, kunjungan = muat_data_penelitian()
+    except ResearchDataAccessError as exc:
+        st.error(f"Gagal mengakses data penelitian: {exc}")
+        return
     except FileNotFoundError as exc:
         st.info(f"Data penelitian Tahap 05 belum tersedia: {exc}")
         return
@@ -153,9 +166,10 @@ def main():
             f"n = {angka(m1['n'].iloc[0])}, kasus = {angka(m1['kasus'].iloc[0])}. "
             "OR disesuaikan berasal dari satu model regresi logistik yang memuat jenis kelamin, umur "
             "(per +10 tahun), HT, CHF, PPOK, dan PJK. Kelompok umur ditampilkan sebagai OR kasar terhadap "
-            "kelompok termuda dan tidak masuk model. Uji: chi-square atau Fisher (kategori), Mann-Whitney "
-            "(umur). † = OR kasar dihitung dengan koreksi 0,5 karena ada sel bernilai nol. Kelompok kurang "
-            f"dari {fk.AMBANG_KELOMPOK_KECIL} pasien disembunyikan (ambang sementara)."
+            "kelompok termuda dan tidak masuk model. p bivariat memakai chi-square/Fisher untuk kategori "
+            "dan Mann-Whitney untuk umur; p OR kasar dan p M1 masing-masing merujuk pada model kasar dan "
+            "model tersesuaikan. † = OR kasar memakai koreksi 0,5 karena ada sel nol. Nilai disembunyikan "
+            f"bila salah satu sel outcome berisi <{fk.AMBANG_KELOMPOK_KECIL} pasien (ambang sementara)."
         )
 
     with tab_forest:
@@ -188,8 +202,8 @@ def main():
   kesempatan dicatat memiliki komplikasi dan komorbid. Banyak pasien hanya tercatat satu kali datang.
 - **Pasien rawat inap tanpa kunjungan rawat jalan** memiliki komorbid yang jauh lebih sedikit tercatat, sehingga
   analisis utama memakai pasien dengan kunjungan rawat jalan dan komorbid dari kunjungan rawat jalan.
-- **Pemetaan diagnosis belum divalidasi klinis** dan jumlah pasien merupakan perkiraan karena identitas
-  disamarkan. Komponen Y1 tidak dipakai sebagai faktor.
+- **Pemetaan diagnosis telah ditinjau tim, tetapi bukan validasi klinis formal.** Jumlah pasien bergantung
+  pada aturan deduplikasi pseudonim. Komponen Y1 tidak dipakai sebagai faktor.
             """
         )
 

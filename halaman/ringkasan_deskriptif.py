@@ -12,6 +12,7 @@ from src.dm_analysis.descriptive import (
 )
 from utils import (
     LABEL_JK,
+    ResearchDataAccessError,
     angka,
     gaya_dashboard,
     gaya_grafik,
@@ -360,6 +361,9 @@ def main():
 
     try:
         pasien, kunjungan = muat_data_penelitian()
+    except ResearchDataAccessError as exc:
+        st.error(f"Gagal mengakses data penelitian: {exc}")
+        return
     except FileNotFoundError as exc:
         st.info(f"Data penelitian Tahap 05 belum tersedia: {exc}")
         return

@@ -11,7 +11,14 @@ from src.dm_analysis.descriptive import (
     profile_visit_counts,
     visits_per_patient,
 )
-from utils import angka, gaya_dashboard, gaya_grafik, muat_data_penelitian, persen
+from utils import (
+    ResearchDataAccessError,
+    angka,
+    gaya_dashboard,
+    gaya_grafik,
+    muat_data_penelitian,
+    persen,
+)
 
 AGE_ORDER = ["<40", "40-49", "50-59", "60-69", ">=70", "TIDAK DIKETAHUI"]
 AGE_LABELS = {">=70": "≥70", "TIDAK DIKETAHUI": "Tidak diketahui"}
@@ -126,6 +133,9 @@ def main():
     st.caption("Demografi memakai satu baris per pasien; kunjungan dan lokasi memakai baris kunjungan. Y1/Y2 adalah status riwayat tercatat, bukan sebab-akibat.")
     try:
         pasien, kunjungan = muat_data_penelitian()
+    except ResearchDataAccessError as exc:
+        st.error(f"Gagal mengakses data penelitian: {exc}")
+        return
     except FileNotFoundError as exc:
         st.info(f"Data penelitian Tahap 05 belum tersedia: {exc}")
         return

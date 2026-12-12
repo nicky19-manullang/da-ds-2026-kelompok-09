@@ -48,6 +48,8 @@ def main() -> None:
 
     for stage in range(args.start, args.through + 1):
         command = [sys.executable, str(STAGES[stage])]
+        if stage <= 3:
+            command.append("--allow-sensitive-processing")
         if stage == 1 and args.input:
             command.extend(["--input", str(args.input.resolve())])
         print(f"Menjalankan Tahap {stage:02d}: {STAGES[stage].relative_to(ROOT)}")

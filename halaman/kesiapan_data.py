@@ -10,7 +10,14 @@ from src.dm_analysis.readiness import (
     target_overlap,
     y1_by_observation_days,
 )
-from utils import angka, gaya_dashboard, gaya_grafik, muat_data_penelitian, persen
+from utils import (
+    ResearchDataAccessError,
+    angka,
+    gaya_dashboard,
+    gaya_grafik,
+    muat_data_penelitian,
+    persen,
+)
 
 REFERENCE_PATIENTS = 1024
 REFERENCE_VISITS = 5258
@@ -48,6 +55,9 @@ def main():
 
     try:
         pasien, kunjungan = muat_data_penelitian()
+    except ResearchDataAccessError as exc:
+        st.error(f"Gagal mengakses data penelitian: {exc}")
+        return
     except FileNotFoundError as exc:
         st.info(
             "Data penelitian Tahap 05 belum tersedia. Jalankan pipeline sampai "

@@ -34,7 +34,9 @@ Gunakan keluaran Tahap 05 berikut sebagai sumber analisis terkini:
 - `data/processed/pasien_bersih.csv`: satu baris per ID pasien samaran.
 - `data/processed/kunjungan_bersih.csv`: satu baris per baris kunjungan.
 
-Pemeriksaan agregat lokal pada 11 Desember 2026 menunjukkan:
+Pipeline lengkap terakhir dijalankan ulang dari Tahap 04 sampai Tahap 06 pada
+12 Desember 2026, memakai sumber lokal berperiode 2023–2025 dan mapping yang
+telah dikonfirmasi ditinjau:
 
 | Ukuran | Jumlah |
 |---|---:|
@@ -48,17 +50,17 @@ Pemeriksaan agregat lokal pada 11 Desember 2026 menunjukkan:
 | Umur pertama kosong | 1 pasien |
 | Pasien dengan penanda umur tidak wajar | 5 |
 
-Angka tersebut adalah ringkasan berkas lokal yang tersedia saat dokumen dibuat,
-bukan pengganti pemeriksaan ulang saat analisis final. Ada ketidaksesuaian yang
-harus dibereskan: ringkasan Tahap 05 tanggal 2026-12-07 di
-`docs/laporan_pembersihan.md` mencatat **Y1 = 323**, sedangkan rekonstruksi
-Tahap 05 dari snapshot lokal saat ini menghasilkan **Y1 = 305** dan cocok dengan
-CSV Tahap 05 lokal. Snapshot historis yang menghasilkan 323 belum tersedia untuk
-perbandingan. Angka 305 dapat direproduksi untuk snapshot saat ini, tetapi jangan
-tetapkan sebagai hasil penelitian final sebelum pemetaan diagnosis ditinjau dan
-sumber perbedaan historis dibereskan. File mapping dan Tahap 04 lokal juga
-ditulis sebelum perubahan aturan saran diagnosis pada commit `6435ef9`;
-rekonsiliasi harus memastikan versi aturan dan mapping yang benar-benar dipakai.
+Hasil operasional resmi untuk snapshot sumber dan mapping yang disetujui adalah
+**Y1 = 305** dan **Y2 = 249**. Ringkasan lama tanggal 2026-12-07 mencatat
+**Y1 = 323**, tetapi angka itu tidak dapat direproduksi dari sumber dan mapping
+yang tersedia. Perlakukan 323 sebagai angka historis yang superseded; jangan
+campur ke naskah atau dashboard. Penyebab historis selisihnya tidak ditebak.
+
+Alur kohor model utama sudah direkonsiliasi: 1.024 pasien; 1 umur kosong, 5 umur
+tidak wajar, tanpa irisan; 1.018 berumur valid; 121 tanpa RJ, tetapi 1 di
+antaranya juga berumur tidak valid, sehingga 120 pasien umur-valid dikeluarkan
+karena tidak ada RJ. Kohor akhir adalah **898**, bukan 897. Mengurangkan 6
+umur tidak valid dan 121 tanpa RJ langsung menghitung satu pasien dua kali.
 
 ### Data legacy yang harus dipisahkan
 
@@ -70,12 +72,11 @@ Jangan mencampur data atau hasil dari kedua alur tersebut.
 
 ### Kriteria kohort
 
-Keluaran Tahap 05 mencakup 1.024 pasien dan 5.258 kunjungan. Kriteria inklusi
-dan eksklusi klinis/administratif sebelum data masuk ke pipeline tetap harus
-dikonfirmasi dari protokol dan sumber rumah sakit. Untuk analisis Tahap 06,
-keputusan kohor operasional adalah pasien berumur valid dengan sedikitnya satu
-kunjungan RJ; definisi lengkap ada di `docs/keputusan.md`. Jangan menyimpulkan
-kelayakan klinis hanya dari jumlah baris atau filter kode.
+Keluaran Tahap 05 mencakup 1.024 pasien dan 5.258 kunjungan pada register
+2023–2025. Kohor operasional analisis utama adalah pasien berumur valid dengan
+sedikitnya satu kunjungan RJ; faktor komorbid diambil dari RJ, sedangkan Y1/Y2
+mencakup seluruh periode. Rincian ada di `docs/keputusan.md`; dashboard tidak
+menetapkan kelayakan klinis.
 
 ## Definisi hasil dan faktor
 
@@ -99,13 +100,15 @@ Implementasi analisis faktor menggunakan jenis kelamin, umur pada kunjungan
 pertama, HT, CHF, PPOK, dan PJK. Umur dimodelkan per kenaikan 10 tahun dalam
 regresi; kelompok umur dipakai untuk ringkasan kategorik. Definisi faktor,
 referensi kategori, dan populasi operasional dicatat di `keputusan.md`.
-Sumber periode observasi dan kriteria resmi inklusi/eksklusi masih harus
-didokumentasikan sebelum hasil dibekukan untuk jurnal.
+Sumber register mencakup tahun 2023–2025, dengan tanggal kunjungan teramati
+2023-01-05 sampai 2025-12-31. Kriteria analisis operasional dicatat dalam
+`docs/keputusan.md`.
 
 ## ETL dan kualitas data
 
 1. **Tahap 01–03:** penggabungan, pembersihan awal, dan anonimisasi. Tahap awal
-   dapat menangani data sensitif; izin pemrosesan harus dipastikan. Peta
+   dapat menangani data sensitif; pengguna mengonfirmasi persetujuan yang
+   diperlukan telah diperoleh. Peta
    identitas dan peta DPJP tetap terpisah dan privat.
 2. **Tahap 04:** teks diagnosis dari kolom diagnosis kunjungan dipetakan menjadi
    kategori/flag. Pemetaan konservatif; diagnosis yang tidak jelas masuk
@@ -141,36 +144,48 @@ Namun, Rancangan analisis Tahap 06 yang disetujui:
   dan fitur valid tanpa syarat RJ, dengan komorbid seluruh kunjungan.
 - Model Y1/Y2 hanya mengklasifikasikan status retrospektif yang tercatat; model
   bukan prediksi prospektif atau alat klinis. Hasil klasifikasi tetap eksploratif.
-- Jumlah Y1=305 dapat direproduksi pada snapshot lokal saat ini, tetapi belum
-  final; ringkasan Tahap 05 tanggal 2026-12-07 mencatat Y1=323. Jangan kutip
-  hitungan atau hasil model sebagai final sebelum pemetaan diagnosis ditinjau dan
-  perbedaan snapshot historis diperiksa.
+- Hasil yang dibekukan untuk snapshot saat ini adalah Y1=305/Y2=249 pada seluruh
+  1.024 pasien, dan Y1=291/Y2=128 pada kohor utama n=898. Jangan gunakan lagi
+  angka historis Y1=323 yang tidak dapat direproduksi.
 
-Sebelum menyusun bagian Hasil, selesaikan peninjauan mapping, jalankan ulang
-pipeline, dan cocokkan denominator serta angka hasil dengan CSV acuan dan
-keputusan yang tercatat.
+Runner `src/06_analisis.py` sekarang menghasilkan M1, S1 (M1 ditambah log2
+frekuensi hari RJ), dan S2 (Y1 tanpa nefropati/CKD). Rerun terbaru menghasilkan
+32 baris regresi: 12 M1, 14 S1, dan 6 S2, termasuk OR, IK 95%, p, n, kejadian,
+dan EPV. S1 memakai outcome utama; S2 menghasilkan Y1 tanpa ginjal=94 dari
+n=898. Hasil ekspor berada di `data/processed/hasil_regresi.csv` secara lokal.
+Tabel 7 naskah tidak ada di repo; penulis perlu menyalin hasil ekspor terbaru ke
+naskah eksternal.
+
+CSV Tahap 06 lokal telah dijalankan ulang pada 2026-12-12 dan memiliki label
+M1/S1/S2 yang konsisten; file berada di `data/processed/` yang diabaikan Git.
+Keluaran S2 lama yang berarti Y1 semua pasien tidak termasuk spesifikasi baru
+dan tidak boleh dipertahankan dengan label S2 yang sama.
 
 ## Pendekatan klasifikasi
 
-Dashboard penelitian kini memiliki eksperimen klasifikasi Y1 dan Y2 terpisah
+Dashboard penelitian memiliki eksperimen klasifikasi Y1 dan Y2 terpisah
 dengan regresi logistik, Random Forest, dan Extra Trees. Tujuannya adalah
 mengklasifikasikan **status retrospektif yang tercatat**, bukan memprediksi
 kejadian mendatang. Kohor utama dan sensitivitas mengikuti `docs/keputusan.md`;
-hasilnya tetap eksploratif dan belum boleh dipakai sebagai hasil final sebelum
-validasi pemetaan diagnosis selesai.
+hasilnya tetap eksploratif dan bukan prediksi klinis.
 
 Sebelum hasil klasifikasi dipakai dalam jurnal:
 
-1. peninjau pemetaan diagnosis menyetujui pemetaan; pemilik pipeline mencari
-   snapshot historis yang menghasilkan Y1=323 dan merekonsiliasinya dengan
-   Y1=305 yang direproduksi pada snapshot lokal saat ini, termasuk memastikan
-   versi aturan saran diagnosis dan mapping manual;
-2. pipeline dijalankan kembali pada snapshot/mapping yang disetujui dan angka
-   denominator serta outcome diperbarui;
-3. hasil utama dan sensitivitas ditinjau bersama metrik per kelas, class weight,
+1. penulis memperbarui tabel metode dan hasil dari keluaran final yang
+   direproduksi;
+2. hasil utama dan sensitivitas ditinjau bersama metrik per kelas, class weight,
    dan keterbatasan kalibrasi skor; dan
-4. peneliti utama menyetujui penempatan model sebagai analisis eksploratif,
+3. peneliti utama menempatkan model sebagai analisis eksploratif,
    terpisah dari klaim asosiasi atau manfaat klinis.
+
+Skrip klasifikasi `src/dm_analysis/classification_model.py` menggunakan regresi
+logistik, Random Forest, dan Extra Trees dengan holdout 75/25, CV sampai lima
+lipatan pada train, 100 pohon untuk kedua ensemble, dan ambang 0,50. Pengguna
+menetapkan implementasi ini sebagai model resmi. Naskah harus mengikuti
+konfigurasi kode ini; jangan mengklaim 5-fold × 2 pengulangan, 200 pohon, LASSO,
+Gradient Boosting, atau hasil Stevani tanpa artefak pendukung. Dashboard
+melaporkan metrik pada satu holdout, bukan ROC-AUC rata-rata/SD dari repeated CV
+atau interval kepercayaan.
 
 Pembagian data per pasien mencegah pasien yang sama masuk train dan holdout,
 tetapi tidak menyelesaikan urutan waktu prediktor-outcome. Karena itu model ini
@@ -193,20 +208,18 @@ Warehouse proyek terkini menggunakan model bintang dengan:
 
 Warehouse tersebut telah dimuat ke Supabase: 1.024 pasien, 5.258 kunjungan,
 678 tanggal, 17 layanan, dan 31 profil diagnosis. Tabel legacy `dm_*` tidak
-diubah. RLS aktif pada tabel `wh_*`; belum ada policy client, sehingga akses
-aplikasi melalui API tetap tertutup sampai aturan akses anggota tim disepakati.
-ETL mengganti isi tabel `wh_*` secara atomik dan memakai `service_role` hanya
-dari lingkungan lokal.
+diubah. RLS tabel `wh_*` membatasi pembacaan pada UUID yang terdaftar di tabel
+allowlist `wh_dashboard_access`. ETL mengganti isi tabel `wh_*` secara atomik
+dan memakai `service_role` hanya dari lingkungan lokal.
 
-Pengguna mengonfirmasi izin rumah sakit dan Supabase, serta menyatakan hanya ada
-satu akun autentikasi yang didaftarkan. Kode aplikasi hanya menyediakan
-`sign_in_with_password`; tidak ada alur pendaftaran. Tanpa konfigurasi Supabase,
-dashboard sekarang terkunci, bukan terbuka sebagai demo lokal. Keberadaan akun
-dan status konfigurasi pada proyek Supabase aktif tidak dapat diverifikasi dari
-repo. Policy client untuk `wh_*` sengaja tetap tidak ada; aplikasi penelitian
-membaca `data/processed/*.csv` lokal, bukan warehouse Supabase. Data tersebut
-diabaikan Git, jadi deployment hosted belum siap tanpa storage/mount terproteksi
-dan keputusan akses yang sesuai.
+Pengguna mengonfirmasi semua persetujuan yang diperlukan, termasuk izin
+penggunaan data dan Supabase, serta menyatakan hanya satu akun autentikasi yang
+terdaftar. Persetujuan bukan blocker proyek. Aplikasi hanya menyediakan login,
+bukan pendaftaran. Backend `local` tetap menjadi default; backend `supabase`
+membaca warehouse menggunakan token sesi user dan RLS. Sebelum deploy, terapkan
+SQL terbaru, masukkan UUID user yang berwenang ke allowlist, atur Streamlit
+secrets, dan uji koneksi terhadap proyek yang benar. Repo tidak memuat
+kredensial atau UUID akun.
 
 Jangan memasukkan data baris pasien, peta identitas, kredensial, atau kunci
 Supabase ke naskah, Git, issue, maupun lampiran publik.
@@ -231,28 +244,47 @@ Supabase ke naskah, Git, issue, maupun lampiran publik.
 
 | Status | Tindakan | Penanggung jawab / bukti selesai |
 |---|---|---|
-| Dikonfirmasi pengguna; peran/bukti belum dicatat | Mapping lokal telah dinyatakan ditinjau/disetujui; rekonstruksi Tahap 04 in-memory lulus dan sembilan flag cocok dengan snapshot tersimpan setelah normalisasi tipe. Jangan menganggap saran otomatis sebagai persetujuan klinis. | Catat peran reviewer, tanggal, dan rujukan bukti di catatan internal; jangan menaruh teks diagnosis mentah di Git. |
-| Menunggu | Cari sumber/snapshot yang menghasilkan Y1=323 dan cocokkan dengan Y1=305 yang direproduksi dari snapshot lokal. | Pemilik pipeline; catat versi input, aturan/mapping, pipeline, dan agregat per tahap. |
-| Menunggu | Konfirmasi sumber resmi, periode observasi, dan kriteria inklusi/eksklusi dari protokol atau pemilik data. Snapshot saat ini mencakup kunjungan 2023-01-05–2025-12-31; rentang teramati ini bukan bukti periode resmi. | Peneliti utama/pemilik data; dokumentasikan rujukan dan denominator yang disetujui. |
-| Diverifikasi in-memory; finalisasi menunggu protokol | Tahap 04–05 direkonstruksi tanpa menulis file; kohor, analisis faktor, dan model utama/sensitivitas berhasil dihitung pada snapshot lokal. Ulangi dan arsipkan hanya setelah sumber/periode resmi dipastikan. | Pemilik pipeline; semua hasil final harus memakai snapshot dan mapping yang sama. |
-| Ditetapkan, belum final | Model adalah klasifikasi retrospektif status tercatat; kohor utama RJ + umur valid, sensitivitas pasien berumur valid dengan fitur/jenis kelamin valid. | Keputusan operasional ada di `keputusan.md`; hasil tetap eksploratif sampai sumber/periode dan Y1 direkonsiliasi. |
-| Dikonfirmasi pengguna; konfigurasi remote belum diverifikasi | Pengguna menyatakan izin RS/Supabase telah disetujui dan satu akun dibuat. Kode hanya mengizinkan login Supabase; RLS `wh_*` tetap tanpa policy client. | Pemilik data/admin; pastikan daftar akun aktif dan scope izin sesuai, lalu simpan rujukan internal. Jangan membuat policy client atau mengunggah ulang tanpa kebutuhan eksplisit. |
-| Diputuskan: lokal | Dashboard membaca CSV lokal yang diabaikan Git; pengguna memilih menjalankan hanya pada mesin yang memiliki data berizin. Tidak ada deployment hosted dalam scope saat ini. | Pastikan `.env` lokal tidak masuk Git dan mesin dibatasi ke pengguna berwenang; jangan salin CSV ke repository/hosting publik. |
-| Menunggu | Bekukan versi data, mapping, kode, konfigurasi akses, dan tabel agregat untuk naskah. | Peneliti utama; catat commit/snapshot dan arsipkan hanya agregat yang sudah disetujui. |
+| Disetujui pengguna; verifikasi agregat lulus | Mapping lokal telah dinyatakan ditinjau/disetujui; rekonstruksi Tahap 04 in-memory lulus dan sembilan flag cocok dengan snapshot tersimpan setelah normalisasi tipe. Jangan menganggap saran otomatis sebagai persetujuan klinis. | Simpan rujukan review di catatan internal; jangan menaruh teks diagnosis mentah di Git. |
+| Diselesaikan untuk snapshot saat ini | Rerun memakai sumber lokal dan mapping yang disetujui menghasilkan Y1=305/Y2=249. Angka lama Y1=323 tidak dapat direproduksi dan ditandai superseded; tidak digunakan pada hasil final saat ini. | Gunakan keluaran pipeline saat ini. Bila snapshot historis ditemukan, telusuri sebagai catatan sejarah; jangan mengganti angka tanpa revisi sumber/metode yang terdokumentasi. |
+| Diselesaikan secara operasional | Periode sumber ditetapkan 2023–2025; rentang tanggal aktual 2023-01-05–2025-12-31. Definisi kohor serta alur 1.024 → 1.018 umur-valid → 898 umur-valid dengan RJ dicatat di `keputusan.md`. | Pakai penyebut dan eksklusi yang sama di semua tabel/naskah. |
+| Selesai untuk snapshot; naskah eksternal perlu diperbarui | Tahap 06 menghasilkan 32 baris M1/S1/S2; ekspor terbaru berada di `data/processed/hasil_regresi.csv`. Tabel 7 naskah tidak ada di repo. | Salin nilai ekspor terbaru ke Tabel 7 dan cocokkan sebelum naskah dikirim. |
+| Ditetapkan | Klasifikasi adalah status retrospektif; model resmi memakai konfigurasi aktif di `classification_model.py`. | Tulis metode dan keterbatasan sesuai implementasi; jangan klaim konfigurasi Stevani tanpa sumber. |
+| Disetujui pengguna; siap konfigurasi deployment | Backend Supabase dan RLS allowlist tersedia di kode. Akun dan UUID tidak disimpan di repo. | Terapkan SQL terbaru, daftarkan UUID user pada `wh_dashboard_access`, atur secrets, dan smoke-test di proyek tujuan sebelum deploy. |
+| Dikonfirmasi pengguna; bukan blocker | Pengguna menyatakan seluruh persetujuan yang diperlukan, termasuk etik dan penggunaan data, telah diperoleh. Dokumen sumber tidak berada di repo untuk menyalin metadata etik secara tepat. | Penulis menyalin nama komite/nomor keputusan persis dari dokumen sumber ke naskah. |
+| Pengungkapan AI perlu finalisasi editorial | Data tingkat pasien pernah diproses dalam sesi berbantuan AI; jangan menyatakan sebaliknya. | Konfirmasi istilah/platform dan redaksi akhir sesuai kebijakan jurnal/institusi; ini pengungkapan, bukan penghalang persetujuan proyek. |
+| Naskah aktual tidak tersedia di repo | Folder `paper/` hanya berisi lembar jurnal target dan ide judul/kontribusi; naskah dengan penanda kuning berada di luar workspace. | Penulis memperbarui naskah eksternal dengan keputusan etik yang disetujui dan pengungkapan AI yang akurat. |
+| Siap dibekukan | Analisis lokal telah direproduksi; sumber/mapping disetujui; klasifikasi dan deployment memiliki konfigurasi terdokumentasi. | Catat commit/snapshot dan arsipkan hanya agregat yang disetujui sebelum publikasi. |
 
-Proyek tidak boleh disebut selesai untuk publikasi selama gerbang bertanda
-**Menunggu** belum ditutup. Tes perangkat lunak yang lulus tidak menggantikan
-review mapping, persetujuan pemilik data, atau persetujuan metodologi.
+### Draf pernyataan untuk naskah - perlu persetujuan penulis
+
+**Etika:** pengguna mengonfirmasi persetujuan etik telah diperoleh. Naskah aktual
+tidak tersedia di repo; penulis menyalin nama komite, nomor, dan tanggal
+persetujuan dari dokumen sumber yang disetujui. Jangan menebak atau mengganti
+nomor persetujuan etik dengan nomor surat izin pelaksanaan.
+
+**Penggunaan AI — draf untuk ditinjau tim:** “Perangkat berbantuan AI digunakan
+untuk mendukung pengembangan perangkat lunak dan alur analisis. Selama
+pengembangan, data tingkat pasien diproses dalam sesi berbantuan AI. Tim peneliti
+tetap bertanggung jawab atas verifikasi kode, hasil analisis, dan interpretasi.”
+Jangan menambahkan pernyataan bahwa tidak ada data pasien yang diproses/dibagikan
+oleh AI. Sebelum dipakai, konfirmasi nama platform serta kesesuaian redaksi
+dengan kebijakan institusi dan persyaratan jurnal.
+
+Proyek siap dibekukan dan dipersiapkan untuk deployment. Deployment hosted masih
+memerlukan konfigurasi manual Supabase/Streamlit dan smoke test di proyek tujuan.
+Pembaruan Tabel 7, metadata etik, dan pernyataan AI pada naskah eksternal adalah
+tugas finalisasi publikasi; persetujuan proyek, mapping, dan analisis bukan
+blocker yang tertunda.
 
 ## Berkas acuan
 
 - `keputusan.md` — keputusan analisis operasional, hasil rekonstruksi, dan
-  validasi yang masih menunggu.
+  hasil validasi yang sudah dijalankan.
 - `data_dictionary.md` — kontrak kolom, unit analisis, dan definisi Y1/Y2.
-- `laporan_pembersihan.md` — laporan kualitas dan ringkasan terdahulu; angka
-  target perlu direkonsiliasi dengan CSV terkini.
+- `laporan_pembersihan.md` — laporan kualitas dan nilai historis Y1=323 yang
+  telah ditandai superseded terhadap hasil terkini.
 - `../src/05_tabel_pasien.py` — pembentukan tabel pasien Tahap 05.
 - `../src/06_analisis.py` dan `../src/dm_analysis/faktor.py` — implementasi
-  analisis faktor; samakan sebelum hasil final.
+  analisis faktor dan ekspor M1/S1/S2 yang dapat direproduksi.
 - `../warehouse/erd.md` dan `../supabase/schema_proyek_terkini.sql` — grain,
   struktur warehouse, dan skema Supabase proyek terkini.
