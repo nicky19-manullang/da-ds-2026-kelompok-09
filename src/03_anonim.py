@@ -23,7 +23,7 @@ id_pasien dibuat di tahap 02 dan sudah berurutan menurut kunjungan pertama, jadi
 membawa informasi identitas.
 
 Cara pakai (dari folder induk proyek):
-    python src/03_anonim.py
+    python src/03_anonim.py --allow-sensitive-processing
 """
 
 import argparse
@@ -45,7 +45,17 @@ def main():
     ap = argparse.ArgumentParser(description="Tahap 03: anonimisasi.")
     ap.add_argument("--input", default=INPUT_DEFAULT)
     ap.add_argument("--output", default=OUTPUT_DEFAULT)
+    ap.add_argument(
+        "--allow-sensitive-processing",
+        action="store_true",
+        help="konfirmasi bahwa input berisi data sensitif dan pemrosesannya telah diizinkan",
+    )
     args = ap.parse_args()
+    if not args.allow_sensitive_processing:
+        ap.error(
+            "Tahap 03 membaca data sumber dan membuat peta identitas pribadi. "
+            "Setelah izin dikonfirmasi, tambahkan --allow-sensitive-processing."
+        )
 
     path_in, path_out = Path(args.input), Path(args.output)
     if not path_in.exists():

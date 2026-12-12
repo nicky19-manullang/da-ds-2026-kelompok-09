@@ -1,11 +1,12 @@
 # ETL dan Data Warehouse
 
 Entry point `run_pipeline.py` membungkus skrip Tahap 01–06 yang masih dipelihara di
-`src/`. Pipeline berhenti secara default pada Tahap 03 karena pemetaan diagnosis perlu
-ditinjau anggota tim sebelum dipakai sebagai hasil.
+`src/`. Pipeline berhenti secara default pada Tahap 03. Pengguna telah
+mengonfirmasi persetujuan pemrosesan dan peninjauan mapping; flag izin pada tahap
+sensitif tetap menjadi pengaman operasional.
 
 ```powershell
-# Tahap 01-03; memerlukan izin memproses file sumber yang sensitif
+# Tahap 01-03; pemrosesan sensitif terotorisasi dengan konfirmasi eksplisit
 python etl/run_pipeline.py --input data/raw/sumber.xlsx --through 3 --allow-sensitive-processing
 
 # Setelah pemetaan diagnosis ditinjau: Tahap 04-06
@@ -15,10 +16,11 @@ python etl/run_pipeline.py --start 4 --through 6
 python etl/load_warehouse.py
 ```
 
-Jangan jalankan Tahap 01–03 jika izin pemrosesan belum dikonfirmasi. Tahap 01–02
-membuat keluaran interim yang dapat berisi identitas langsung; Tahap 03 menyimpan
-peta identitas pribadi terpisah. Folder `data/interim/` dan `data/processed/`
-diabaikan Git.
+Setiap entry point Tahap 01–03 juga menolak jalan tanpa flag
+`--allow-sensitive-processing`; gunakan hanya untuk proses yang sudah
+diotorisasi. Tahap 01–02 membuat keluaran interim yang dapat berisi
+identitas langsung; Tahap 03 menyimpan peta identitas pribadi terpisah. Folder
+`data/interim/` dan `data/processed/` diabaikan Git.
 
 ## Warehouse
 
@@ -28,9 +30,18 @@ warehouse dalam satu transaksi. Input/output harus sudah dianonimkan dan tidak b
 dianggap aman untuk publik hanya karena sudah dimuat ke SQLite.
 
 Untuk Supabase, jalankan `supabase/schema_proyek_terkini.sql` di SQL Editor. File itu
-mempertahankan tabel legacy dan menambahkan RPC penggantian warehouse secara atomik.
-Setelah SQL terbaru dijalankan dan izin penyimpanan cloud dipastikan, muat CSV Tahap 05
-dengan `python etl/load_warehouse_supabase.py --confirm-authorized-upload`. Loader
-membaca `SUPABASE_URL` serta `SUPABASE_SERVICE_KEY` dari `.env`, memvalidasi dan
-membangun warehouse lokal sementara, lalu mengganti hanya tabel `wh_*`. Jangan pernah
-menaruh service-role key di aplikasi atau Git.
+mempertahankan tabel legacy, menambahkan RPC penggantian warehouse secara atomik,
+dan membatasi pembacaan tabel `wh_*` pada user yang tercatat di
+`public.wh_dashboard_access`. Tambahkan UUID user yang telah disetujui melalui
+SQL Editor; jangan memberi akses ke semua user terautentikasi.
+
+Loader lokal membaca `SUPABASE_URL` serta `SUPABASE_SERVICE_KEY` dari `.env`,
+memvalidasi dan membangun warehouse sementara, lalu mengganti hanya tabel `wh_*`.
+Jalankan `python etl/load_warehouse_supabase.py --confirm-authorized-upload`
+hanya bila warehouse perlu dimuat ulang. Jangan pernah menaruh service-role key
+di aplikasi hosted atau Git.
+
+Untuk dashboard hosted, atur Streamlit secrets `SUPABASE_URL`, `SUPABASE_KEY`,
+dan `RESEARCH_DATA_BACKEND="supabase"`. Aplikasi membaca warehouse memakai token
+user yang login. Uji login, allowlist, dan pembacaan semua tabel pada proyek yang
+benar sebelum deploy. Mode lokal tetap membaca CSV Tahap 05 dan menjadi default.

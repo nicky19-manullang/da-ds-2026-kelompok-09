@@ -6,7 +6,14 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.dm_analysis import classification_model as cm
-from utils import angka, gaya_dashboard, gaya_grafik, muat_data_penelitian, persen
+from utils import (
+    ResearchDataAccessError,
+    angka,
+    gaya_dashboard,
+    gaya_grafik,
+    muat_data_penelitian,
+    persen,
+)
 
 
 @st.cache_data(show_spinner="Mengevaluasi model pada data penelitian...")
@@ -310,6 +317,9 @@ def main() -> None:
 
     try:
         pasien, kunjungan = muat_data_penelitian()
+    except ResearchDataAccessError as exc:
+        st.error(f"Gagal mengakses data penelitian: {exc}")
+        return
     except FileNotFoundError as exc:
         st.info(f"Data penelitian Tahap 05 belum tersedia: {exc}")
         return
@@ -325,11 +335,17 @@ def main() -> None:
 
     summary = analysis.prepared.cohort_summary
     st.caption(
-        f"Kohor model: {angka(summary['eligible'])} dari {angka(summary['total'])} "
-        f"pasien; dikeluarkan: umur tidak valid {angka(summary['invalid_age'])}, "
-        f"tanpa RJ {angka(summary['no_rj'])}, jenis kelamin tidak valid "
-        f"{angka(summary['invalid_gender'])}, flag komorbid RJ tidak valid "
-        f"{angka(summary['invalid_comorbidities'])}. Kategori dapat tumpang tindih."
+        f"Umur kosong: {angka(summary['age_missing'])}; umur tidak wajar: "
+        f"{angka(summary['age_unusual'])}; keduanya: "
+        f"{angka(summary['age_missing_and_unusual'])}. Tanpa RJ: "
+        f"{angka(summary['no_rj'])}, termasuk {angka(summary['no_rj_with_valid_age'])} "
+        "pasien berumur valid; pasien dengan umur tidak valid dan tanpa RJ sekaligus: "
+        f"{angka(summary['invalid_age_and_no_rj'])}."
+    )
+    st.dataframe(
+        pd.DataFrame(analysis.prepared.cohort_flow),
+        hide_index=True,
+        use_container_width=True,
     )
     if any(analysis.target_errors.values()):
         st.warning("Sebagian target belum memenuhi jumlah minimum untuk evaluasi holdout.")
@@ -367,6 +383,11 @@ def main() -> None:
                 "komorbiditas memakai riwayat seluruh kunjungan. Ini spesifikasi "
                 "alternatif, bukan validasi prospektif. Holdout sensitivitas berbeda "
                 "dari holdout kohor utama."
+            )
+            st.dataframe(
+                pd.DataFrame(sensitivity.cohort_flow),
+                hide_index=True,
+                use_container_width=True,
             )
             st.caption(
                 "Jumlah status 1: "

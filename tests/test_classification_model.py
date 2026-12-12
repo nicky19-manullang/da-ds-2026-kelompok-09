@@ -167,12 +167,23 @@ def test_invalid_age_is_excluded_and_reported():
     patients, visits = _synthetic_data()
     patients.loc[0, "umur_pertama"] = np.nan
     patients.loc[1, "umur_tidak_wajar"] = True
+    no_rj_id = patients.loc[5, "id_pasien"]
+    patients.loc[5, "umur_tidak_wajar"] = True
+    visits = visits.loc[
+        ~(visits["id_pasien"].eq(no_rj_id) & visits["layanan"].eq("RJ"))
+    ].copy()
 
     prepared = cm.prepare_model_data(patients, visits)
 
     assert prepared.cohort_summary["total"] == len(patients)
-    assert prepared.cohort_summary["eligible"] == len(patients) - 2
-    assert prepared.cohort_summary["invalid_age"] == 2
+    assert prepared.cohort_summary["eligible"] == len(patients) - 3
+    assert prepared.cohort_summary["invalid_age"] == 3
+    assert prepared.cohort_summary["age_missing"] == 1
+    assert prepared.cohort_summary["age_unusual"] == 2
+    assert prepared.cohort_summary["age_missing_and_unusual"] == 0
+    assert prepared.cohort_summary["no_rj"] == 1
+    assert prepared.cohort_summary["invalid_age_and_no_rj"] == 1
+    assert prepared.cohort_flow[-1]["n"] == prepared.cohort_summary["eligible"]
 
 
 def test_small_target_class_is_reported_as_unavailable():

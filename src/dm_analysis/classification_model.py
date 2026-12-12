@@ -65,6 +65,7 @@ class PreparedModelData:
     features: pd.DataFrame
     targets: pd.DataFrame
     cohort_summary: dict[str, int]
+    cohort_flow: list[dict[str, int | str]]
 
 
 @dataclass
@@ -142,18 +143,41 @@ def _prepare_model_data_from_table(
     ).loc[:, FEATURE_COLUMNS].reset_index(drop=True)
     targets = table.loc[eligible, list(TARGETS)].reset_index(drop=True)
 
+    age_missing = age.isna()
+    age_unusual = table["umur_tidak_wajar"]
+    age_rj_eligible = valid_age & (has_rj if require_rj else True)
+    gender_eligible = age_rj_eligible & valid_gender
+    flags_eligible = gender_eligible & valid_flags
     cohort_summary = {
         "total": int(len(table)),
         "eligible": int(eligible.sum()),
         "excluded": int((~eligible).sum()),
         "invalid_age": int((~valid_age).sum()),
+        "age_missing": int(age_missing.sum()),
+        "age_unusual": int(age_unusual.sum()),
+        "age_missing_and_unusual": int((age_missing & age_unusual).sum()),
         "no_rj": int((~has_rj).sum()),
+        "no_rj_with_valid_age": int((valid_age & ~has_rj).sum()),
+        "invalid_age_and_no_rj": int((~valid_age & ~has_rj).sum()),
         "invalid_gender": int((~valid_gender).sum()),
+        "invalid_gender_after_age_rj": int((age_rj_eligible & ~valid_gender).sum()),
         "invalid_comorbidities": int(
             ((~valid_flags) & (has_rj if require_rj else True)).sum()
         ),
+        "invalid_comorbidities_after_age_rj_gender": int(
+            (gender_eligible & ~valid_flags).sum()
+        ),
     }
-    return PreparedModelData(features, targets, cohort_summary)
+    rj_label = "Memiliki rawat jalan" if require_rj else "Kohor umur valid (RJ tidak disyaratkan)"
+    cohort_flow = [
+        {"Tahap": "Pasien pada tabel Tahap 05", "n": int(len(table))},
+        {"Tahap": "Umur valid", "n": int(valid_age.sum())},
+        {"Tahap": rj_label, "n": int(age_rj_eligible.sum())},
+        {"Tahap": "Jenis kelamin valid", "n": int(gender_eligible.sum())},
+        {"Tahap": "Flag komorbid valid", "n": int(flags_eligible.sum())},
+        {"Tahap": "Masuk analisis", "n": int(eligible.sum())},
+    ]
+    return PreparedModelData(features, targets, cohort_summary, cohort_flow)
 
 
 def prepare_model_data(

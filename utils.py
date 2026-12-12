@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import math
 import numpy as np
 
 import pandas as pd
 import streamlit as st
+import httpx
+from postgrest.exceptions import APIError
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 PROCESSED_DATA_DIR = DATA_DIR / "processed"
@@ -43,6 +46,10 @@ MANUAL_HISTORY_COLUMNS = [
     "merokok", "aktivitas_fisik", "sistolik_rata", "diastolik_rata",
     "ldl_rata", "hdl_rata", "trigliserida_rata", "golongan_darah",
 ]
+
+
+class ResearchDataAccessError(RuntimeError):
+    """Raised when the configured research-data backend cannot be reached."""
 
 
 def angka(x, desimal=0):
@@ -123,22 +130,51 @@ def muat_data_penelitian(
     pasien_path: str | Path = RESEARCH_PATIENTS_PATH,
     kunjungan_path: str | Path = RESEARCH_VISITS_PATH,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Muat dan validasi tabel analisis pasien/kunjungan Tahap 05 tanpa fallback demo."""
-    pasien_path = Path(pasien_path)
-    kunjungan_path = Path(kunjungan_path)
-    missing_files = [
-        str(path) for path in (pasien_path, kunjungan_path) if not path.is_file()
-    ]
-    if missing_files:
-        raise FileNotFoundError(
-            "Data penelitian Tahap 05 belum lengkap: " + ", ".join(missing_files)
-        )
+    """Load validated Stage 05 data from the configured local or Supabase source."""
+    backend = (
+        os.getenv("RESEARCH_DATA_BACKEND")
+        or st.session_state.get("research_data_backend")
+        or "local"
+    ).strip().lower()
+    if backend == "supabase":
+        client = st.session_state.get("supabase_client")
+        session = st.session_state.get("auth_session")
+        access_token = getattr(session, "access_token", None)
+        if access_token is None and isinstance(session, dict):
+            access_token = session.get("access_token")
+        if client is None or not access_token:
+            raise ResearchDataAccessError(
+                "Sesi Supabase aktif tidak tersedia untuk membaca warehouse."
+            )
+        client.postgrest.auth(access_token)
+        from src.dm_analysis.storage.research_warehouse import load_research_data
 
-    try:
-        pasien = pd.read_csv(pasien_path, dtype={"id_pasien": "string"})
-        kunjungan = pd.read_csv(kunjungan_path, dtype={"id_pasien": "string"})
-    except (OSError, pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as exc:
-        raise ValueError(f"Gagal membaca data penelitian Tahap 05: {exc}") from exc
+        try:
+            pasien, kunjungan = load_research_data(client)
+        except (APIError, httpx.HTTPError) as exc:
+            raise ResearchDataAccessError(
+                f"Gagal membaca warehouse Supabase: {exc}"
+            ) from exc
+    elif backend == "local":
+        pasien_path = Path(pasien_path)
+        kunjungan_path = Path(kunjungan_path)
+        missing_files = [
+            str(path) for path in (pasien_path, kunjungan_path) if not path.is_file()
+        ]
+        if missing_files:
+            raise FileNotFoundError(
+                "Data penelitian Tahap 05 belum lengkap: " + ", ".join(missing_files)
+            )
+
+        try:
+            pasien = pd.read_csv(pasien_path, dtype={"id_pasien": "string"})
+            kunjungan = pd.read_csv(kunjungan_path, dtype={"id_pasien": "string"})
+        except (OSError, pd.errors.ParserError, pd.errors.EmptyDataError, UnicodeDecodeError) as exc:
+            raise ValueError(f"Gagal membaca data penelitian Tahap 05: {exc}") from exc
+    else:
+        raise ValueError(
+            "RESEARCH_DATA_BACKEND harus bernilai 'local' atau 'supabase'."
+        )
 
     missing_patient_columns = [
         column

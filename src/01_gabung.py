@@ -150,7 +150,17 @@ def main():
     ap = argparse.ArgumentParser(description="Tahap 01: gabungkan sheet Excel.")
     ap.add_argument("--input", default=INPUT_DEFAULT, help="path file Excel asli")
     ap.add_argument("--output", default=OUTPUT_DEFAULT, help="path CSV hasil")
+    ap.add_argument(
+        "--allow-sensitive-processing",
+        action="store_true",
+        help="konfirmasi bahwa pemrosesan file sumber sensitif telah diizinkan",
+    )
     args = ap.parse_args()
+    if not args.allow_sensitive_processing:
+        ap.error(
+            "Tahap 01 dapat memproses data sensitif. Setelah izin dikonfirmasi, "
+            "tambahkan --allow-sensitive-processing."
+        )
 
     path_in = Path(args.input)
     path_out = Path(args.output)

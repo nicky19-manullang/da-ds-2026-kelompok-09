@@ -1,12 +1,13 @@
 """Upload CSV bersih ke Supabase (sekali jalan, dari komputer lokal).
 
 Pemakaian:
-    python scripts/upload_csv_to_supabase.py
+    python scripts/upload_csv_to_supabase.py --confirm-authorized-upload
     python scripts/upload_csv_to_supabase.py --kunjungan data/dm_kunjungan_bersih.csv \
-        --pasien data/dm_pasien_bersih.csv --replace
+        --pasien data/dm_pasien_bersih.csv --replace --confirm-authorized-upload
 
 Butuh SUPABASE_URL dan SUPABASE_SERVICE_KEY di .env (service_role key,
 JANGAN di-commit dan JANGAN dipakai di app Streamlit).
+Script ini hanya untuk tabel legacy `dm_*`, bukan warehouse penelitian `wh_*`.
 """
 from __future__ import annotations
 
@@ -35,7 +36,18 @@ def main() -> None:
     p.add_argument("--pasien", default=str(ROOT / "data" / "dm_pasien_bersih.csv"))
     p.add_argument("--replace", action="store_true",
                    help="kosongkan dm_kunjungan sebelum upload (hindari duplikat)")
+    p.add_argument(
+        "--confirm-authorized-upload",
+        action="store_true",
+        help="konfirmasi bahwa upload ke tabel legacy telah diizinkan",
+    )
     args = p.parse_args()
+    if not args.confirm_authorized_upload:
+        p.error(
+            "Upload memakai service_role dan menulis tabel legacy. Setelah "
+            "otorisasi serta tabel tujuan dipastikan, tambahkan "
+            "--confirm-authorized-upload."
+        )
 
     client = get_admin_client()
 

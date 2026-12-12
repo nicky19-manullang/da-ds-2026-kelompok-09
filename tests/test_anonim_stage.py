@@ -39,7 +39,7 @@ class AnonymizationStageTests(unittest.TestCase):
             output = root / "03_anon.csv"
             self._write_input(source)
 
-            with patch.object(sys, "argv", ["03_anonim.py", "--input", str(source), "--output", str(output)]):
+            with patch.object(sys, "argv", ["03_anonim.py", "--allow-sensitive-processing", "--input", str(source), "--output", str(output)]):
                 stage03.main()
 
             public = pd.read_csv(output, dtype=str, encoding="utf-8-sig")
@@ -61,7 +61,7 @@ class AnonymizationStageTests(unittest.TestCase):
             self._write_input(source)
             before = source.read_bytes()
 
-            with patch.object(sys, "argv", ["03_anonim.py", "--input", str(source), "--output", str(source)]):
+            with patch.object(sys, "argv", ["03_anonim.py", "--allow-sensitive-processing", "--input", str(source), "--output", str(source)]):
                 with self.assertRaisesRegex(SystemExit, "tidak boleh menimpa"):
                     stage03.main()
 
@@ -73,7 +73,7 @@ class AnonymizationStageTests(unittest.TestCase):
             output = Path(temp_dir) / "03_anon.csv"
             pd.DataFrame({"id_pasien": ["P0001"]}).to_csv(source, index=False)
 
-            with patch.object(sys, "argv", ["03_anonim.py", "--input", str(source), "--output", str(output)]):
+            with patch.object(sys, "argv", ["03_anonim.py", "--allow-sensitive-processing", "--input", str(source), "--output", str(output)]):
                 with self.assertRaisesRegex(SystemExit, "Kolom wajib"):
                     stage03.main()
 
@@ -86,7 +86,7 @@ class AnonymizationStageTests(unittest.TestCase):
             output = root / "03_peta_id_PRIBADI.csv"
             self._write_input(source)
 
-            with patch.object(sys, "argv", ["03_anonim.py", "--input", str(source), "--output", str(output)]):
+            with patch.object(sys, "argv", ["03_anonim.py", "--allow-sensitive-processing", "--input", str(source), "--output", str(output)]):
                 with self.assertRaisesRegex(SystemExit, "bertabrakan"):
                     stage03.main()
 
@@ -99,11 +99,22 @@ class AnonymizationStageTests(unittest.TestCase):
             output = root / "04_kunjungan_flag.csv"
             self._write_input(source)
 
-            with patch.object(sys, "argv", ["03_anonim.py", "--input", str(source), "--output", str(output)]):
+            with patch.object(sys, "argv", ["03_anonim.py", "--allow-sensitive-processing", "--input", str(source), "--output", str(output)]):
                 with self.assertRaisesRegex(SystemExit, "harus diawali '03_'"):
                     stage03.main()
 
             self.assertFalse(output.exists())
+
+    def test_requires_sensitive_processing_confirmation_before_reading_input(self):
+        with patch.object(
+            sys,
+            "argv",
+            ["03_anonim.py", "--input", "missing.csv", "--output", "03_anon.csv"],
+        ):
+            with self.assertRaises(SystemExit) as error:
+                stage03.main()
+
+        self.assertEqual(error.exception.code, 2)
 
 
 if __name__ == "__main__":

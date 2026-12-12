@@ -202,7 +202,7 @@ def tabel_faktor(populasi_df: pd.DataFrame, y: str, adjusted: pd.DataFrame) -> p
     baris: list[dict] = []
 
     def tambah(faktor, kategori, mask, *, referensi=False, or_kasar=(np.nan, np.nan, np.nan, False),
-               variabel_adj=None, p=np.nan, uji="-", ringkas=None, kontinu=False):
+               variabel_adj=None, p_kasar=np.nan, p=np.nan, uji="-", ringkas=None, kontinu=False):
         sub = d[mask]
         n, kasus = int(len(sub)), int(sub[y].sum())
         a = adj.loc[variabel_adj] if variabel_adj is not None and variabel_adj in adj.index else None
@@ -215,6 +215,7 @@ def tabel_faktor(populasi_df: pd.DataFrame, y: str, adjusted: pd.DataFrame) -> p
             "adj_low": a["ci_low"] if a is not None else np.nan,
             "adj_high": a["ci_high"] if a is not None else np.nan,
             "p_adj": a["p_value"] if a is not None else np.nan,
+            "p_kasar": p_kasar,
             "p_bivariat": p, "uji": uji, "ringkasan": ringkas or "",
             "sel_kecil": (not kontinu) and (kasus < AMBANG_KELOMPOK_KECIL or (n - kasus) < AMBANG_KELOMPOK_KECIL),
         })
@@ -223,12 +224,23 @@ def tabel_faktor(populasi_df: pd.DataFrame, y: str, adjusted: pd.DataFrame) -> p
         a, b = d[mask_a], d[mask_ref]
         return or_kasar_2x2(int(a[y].sum()), int((1 - a[y]).sum()), int(b[y].sum()), int((1 - b[y]).sum()))
 
+    def p_dari_or(or_kasar):
+        or_, low, high, _ = or_kasar
+        if not np.isfinite(or_) or not np.isfinite(low) or not np.isfinite(high):
+            return np.nan
+        se = (np.log(high) - np.log(low)) / (2 * 1.96)
+        if se <= 0:
+            return np.nan
+        return float(2 * stats.norm.sf(abs(np.log(or_) / se)))
+
     semua = pd.Series(True, index=d.index)
 
     # jenis kelamin
     p, uji = _uji_kategori(pd.crosstab(d["jk_P"], d[y]))
     tambah("Jenis kelamin", "Laki-laki", d["jk_P"] == 0, referensi=True, p=p, uji=uji)
-    tambah("Jenis kelamin", "Perempuan", d["jk_P"] == 1, or_kasar=or_vs(d["jk_P"] == 1, d["jk_P"] == 0),
+    or_perempuan = or_vs(d["jk_P"] == 1, d["jk_P"] == 0)
+    tambah("Jenis kelamin", "Perempuan", d["jk_P"] == 1, or_kasar=or_perempuan,
+           p_kasar=p_dari_or(or_perempuan),
            variabel_adj="jk_P", p=p, uji=uji)
 
     # umur kontinu
@@ -236,18 +248,26 @@ def tabel_faktor(populasi_df: pd.DataFrame, y: str, adjusted: pd.DataFrame) -> p
     p_u = float(stats.mannwhitneyu(g0, g1, alternative="two-sided")[1]) if len(g0) and len(g1) else np.nan
     q = lambda s: ("-" if s.empty else f"{s.median():.0f} [{s.quantile(.25):.0f}-{s.quantile(.75):.0f}]")
     or_u = (np.nan,) * 3 + (False,)
+    p_u_kasar = np.nan
+    import statsmodels.api as sm
+    from statsmodels.tools.sm_exceptions import PerfectSeparationError
+
     try:
-        import statsmodels.api as sm
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             m = sm.Logit(d[y].astype(float), sm.add_constant(d[["umur_per10"]].astype(float))).fit(disp=0)
         ci = m.conf_int()
         or_u = (float(np.exp(m.params["umur_per10"])), float(np.exp(ci.loc["umur_per10", 0])),
                 float(np.exp(ci.loc["umur_per10", 1])), False)
-    except Exception:  # noqa: BLE001 - kegagalan estimasi dilaporkan sebagai OR kosong
-        pass
+        p_u_kasar = float(m.pvalues["umur_per10"])
+    except (PerfectSeparationError, np.linalg.LinAlgError, ValueError, Warning):
+        warnings.warn(
+            "OR kasar umur tidak dapat diestimasi; tampilkan sebagai nilai tidak tersedia.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     tambah("Umur kunjungan pertama", "Per +10 tahun", semua, or_kasar=or_u, variabel_adj="umur_per10",
-           p=p_u, uji="Mann-Whitney U", kontinu=True,
+           p_kasar=p_u_kasar, p=p_u, uji="Mann-Whitney U", kontinu=True,
            ringkas=f"median [Q1-Q3]: tanpa {q(g0)}; dengan {q(g1)}")
 
     # kelompok umur (OR kasar terhadap kelompok termuda yang ada; tidak masuk model disesuaikan)
@@ -257,15 +277,18 @@ def tabel_faktor(populasi_df: pd.DataFrame, y: str, adjusted: pd.DataFrame) -> p
         ref = ada[0]
         for g in ada:
             m_g = d["kelompok_umur_pertama"] == g
+            kasar = or_vs(m_g, d["kelompok_umur_pertama"] == ref) if g != ref else (np.nan,) * 3 + (False,)
             tambah("Kelompok umur", g, m_g, referensi=(g == ref),
-                   or_kasar=or_vs(m_g, d["kelompok_umur_pertama"] == ref) if g != ref else (np.nan,) * 3 + (False,),
+                   or_kasar=kasar, p_kasar=p_dari_or(kasar),
                    p=p_k, uji=uji_k)
 
     # komorbid
     for kmb in KOMORBID:
         p_c, uji_c = _uji_kategori(pd.crosstab(d[kmb], d[y]))
         tambah(LABEL_FAKTOR[kmb], "Tidak", d[kmb] == 0, referensi=True, p=p_c, uji=uji_c)
-        tambah(LABEL_FAKTOR[kmb], "Ya", d[kmb] == 1, or_kasar=or_vs(d[kmb] == 1, d[kmb] == 0),
+        or_kasar = or_vs(d[kmb] == 1, d[kmb] == 0)
+        tambah(LABEL_FAKTOR[kmb], "Ya", d[kmb] == 1, or_kasar=or_kasar,
+               p_kasar=p_dari_or(or_kasar),
                variabel_adj=kmb, p=p_c, uji=uji_c)
     return pd.DataFrame(baris)
 

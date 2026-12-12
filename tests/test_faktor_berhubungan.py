@@ -181,6 +181,11 @@ def test_tabel_faktor_kasus_dan_penyebut_konsisten():
     ya = t[(t["faktor"] == "Hipertensi (HT)") & (t["kategori"] == "Ya")].iloc[0]
     assert ya["or_adj"] == pytest.approx(m1.set_index("variabel").loc["ht", "or_"])
     assert ya["persen_kasus"] == pytest.approx(100 * ya["kasus"] / ya["n"])
+    assert np.isfinite(ya["p_kasar"])
+    assert ya["p_adj"] == pytest.approx(m1.set_index("variabel").loc["ht", "p_value"])
+    umur = t[t["faktor"] == "Umur kunjungan pertama"].iloc[0]
+    assert np.isfinite(umur["p_kasar"])
+    assert umur["uji"] == "Mann-Whitney U"
     assert t.loc[t["referensi"], ["or_kasar", "or_adj"]].isna().all().all()
 
 
@@ -221,6 +226,9 @@ def test_halaman_jalan_dan_pilihan_target_bisa_diganti(monkeypatch):
     at = _jalankan_halaman(monkeypatch, pasien, kun)
     assert not at.exception
     assert len(at.tabs) == 3 and len(at.metric) == 3
+    assert {"p bivariat", "p OR kasar", "p M1 (disesuaikan)"} <= set(
+        at.dataframe[0].value.columns
+    )
     for key in ("tabel_y", "forest_y"):
         nilai = "Y2"
         at.radio(key=key).set_value(nilai).run()

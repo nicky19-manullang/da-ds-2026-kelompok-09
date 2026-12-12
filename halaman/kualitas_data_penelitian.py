@@ -2,7 +2,13 @@ import pandas as pd
 import streamlit as st
 
 from src.dm_analysis import kualitas as kq
-from utils import angka, gaya_dashboard, muat_data_penelitian, persen
+from utils import (
+    ResearchDataAccessError,
+    angka,
+    gaya_dashboard,
+    muat_data_penelitian,
+    persen,
+)
 
 
 def _format_kelengkapan(frame: pd.DataFrame) -> pd.DataFrame:
@@ -29,6 +35,9 @@ def main():
 
     try:
         pasien, kunjungan = muat_data_penelitian()
+    except ResearchDataAccessError as exc:
+        st.error(f"Gagal mengakses data penelitian: {exc}")
+        return
     except FileNotFoundError as exc:
         st.info(
             "Data penelitian Tahap 05 belum tersedia. Jalankan pipeline sampai "

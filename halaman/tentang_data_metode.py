@@ -1,7 +1,7 @@
 import streamlit as st
 
 from src.dm_analysis import metode
-from utils import angka, gaya_dashboard, muat_data_penelitian
+from utils import ResearchDataAccessError, angka, gaya_dashboard, muat_data_penelitian
 
 
 def main() -> None:
@@ -14,6 +14,9 @@ def main() -> None:
 
     try:
         pasien, kunjungan = muat_data_penelitian()
+    except ResearchDataAccessError as exc:
+        st.error(f"Gagal mengakses data penelitian: {exc}")
+        return
     except FileNotFoundError as exc:
         st.info(f"Data penelitian Tahap 05 belum tersedia: {exc}")
         return

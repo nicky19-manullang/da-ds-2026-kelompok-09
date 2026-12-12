@@ -38,7 +38,12 @@ LABEL = {
     "chf": "Gagal jantung (CHF)",
     "ppok": "PPOK",
     "pjk": "Penyakit jantung koroner (PJK)",
+    "log2_hari": "Frekuensi kunjungan RJ (per 2x lipat hari kunjungan)",
 }
+MODEL_M1 = "M1 disesuaikan umur, jk, komorbid"
+MODEL_S1 = "S1 = M1 + frekuensi kunjungan RJ"
+MODEL_S2 = "S2 = Y1 tanpa nefropati dan CKD"
+FAKTOR_M1 = ["jk_P", "umur_per10", "ht", "chf", "ppok", "pjk"]
 MIN_SEL = 5  # kelompok < 5 pasien ditandai sel_kecil
 
 
@@ -210,23 +215,73 @@ def jalankan(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     for y in ["Y1", "Y2"]:
         biv += bivariat(utama, y, "utama (punya rawat jalan)", "_rj")
 
-    m1 = ["jk_P", "umur_per10", "ht", "chf", "ppok", "pjk"]
+    m1 = FAKTOR_M1
     # Pada populasi utama, komorbid = versi rawat jalan (*_rj). Kolom komorbid semua
     # kunjungan dibuang dulu agar tidak ada nama kolom ganda setelah diganti nama.
     u2 = utama.drop(columns=KOMORBID).rename(columns={f"{k}_rj": k for k in KOMORBID})
 
     for y in ("Y1", "Y2"):
+        reg += logit(u2, y, m1, MODEL_M1, "utama (punya rawat jalan)")
+
+    s1 = u2.copy()
+    if s1["hari_rj"].le(0).any():
+        raise ValueError("hari_rj harus positif pada kohor utama untuk model S1.")
+    s1["log2_hari"] = np.log2(s1["hari_rj"])
+    for y in ("Y1", "Y2"):
         reg += logit(
-            u2, y, m1, "M1 disesuaikan umur, jk, komorbid",
+            s1,
+            y,
+            [*m1, "log2_hari"],
+            MODEL_S1,
             "utama (punya rawat jalan)",
+            "frekuensi kunjungan dipakai sebagai pengontrol bias deteksi",
         )
+
+    s2 = u2.copy()
+    s2["Y1_tanpa_ginjal"] = s2[
+        ["ada_ulkus", "ada_neuropati", "ada_retinopati"]
+    ].max(axis=1).astype(int)
+    reg += logit(
+        s2,
+        "Y1_tanpa_ginjal",
+        m1,
+        MODEL_S2,
+        "utama (punya rawat jalan)",
+        "sensitivitas: komplikasi = ulkus/neuropati/retinopati",
+    )
 
     ringkas = {
         "n_awal": len(df),
         "dikeluarkan_umur": int((df["umur_tidak_wajar"] | df["umur_pertama"].isna()).sum()),
+        "umur_kosong": int(df["umur_pertama"].isna().sum()),
+        "umur_tidak_wajar": int(df["umur_tidak_wajar"].sum()),
+        "umur_kosong_dan_tidak_wajar": int(
+            (df["umur_pertama"].isna() & df["umur_tidak_wajar"]).sum()
+        ),
+        "n_umur_valid": int(
+            ((~df["umur_tidak_wajar"]) & df["umur_pertama"].notna()).sum()
+        ),
+        "n_tanpa_rj": int(df["punya_rj"].eq(0).sum()),
+        "n_tanpa_rj_umur_valid": int(
+            (
+                (~df["umur_tidak_wajar"])
+                & df["umur_pertama"].notna()
+                & df["punya_rj"].eq(0)
+            ).sum()
+        ),
+        "n_umur_invalid_tanpa_rj": int(
+            (
+                (df["umur_tidak_wajar"] | df["umur_pertama"].isna())
+                & df["punya_rj"].eq(0)
+            ).sum()
+        ),
         "n_utama": len(utama),
         "y1_utama": int(utama["Y1"].sum()),
         "y2_utama": int(utama["Y2"].sum()),
+        "n_s1": len(s1),
+        "s1_y1": int(s1["Y1"].sum()),
+        "s1_y2": int(s1["Y2"].sum()),
+        "y1_tanpa_ginjal": int(s2["Y1_tanpa_ginjal"].sum()),
     }
     return pd.DataFrame(biv), pd.DataFrame(reg), ringkas
 
@@ -261,8 +316,17 @@ def main() -> None:
     reg.to_csv(out / "hasil_regresi.csv", index=False, encoding="utf-8-sig")
     teks = [
         "RINGKASAN TAHAP 06",
-        f"Pasien awal: {r['n_awal']}; dikeluarkan (umur tidak wajar/kosong): {r['dikeluarkan_umur']}",
-        f"Populasi utama (punya rawat jalan): {r['n_utama']} pasien; Y1={r['y1_utama']}; Y2={r['y2_utama']}",
+        f"Pasien awal: {r['n_awal']}",
+        f"Umur kosong: {r['umur_kosong']}; tidak wajar: {r['umur_tidak_wajar']}; "
+        f"keduanya: {r['umur_kosong_dan_tidak_wajar']}; umur valid: {r['n_umur_valid']}",
+        f"Tanpa RJ: {r['n_tanpa_rj']}; di antaranya umur valid: "
+        f"{r['n_tanpa_rj_umur_valid']}; umur tidak valid sekaligus tanpa RJ: "
+        f"{r['n_umur_invalid_tanpa_rj']}",
+        f"Populasi utama (umur valid + RJ): {r['n_utama']} pasien; "
+        f"Y1={r['y1_utama']}; Y2={r['y2_utama']}",
+        f"Sensitivitas S1 (M1 + frekuensi RJ): {r['n_s1']} pasien; "
+        f"Y1={r['s1_y1']}; Y2={r['s1_y2']}",
+        f"Sensitivitas S2 (Y1 tanpa nefropati/CKD): {r['n_utama']} pasien; Y1={r['y1_tanpa_ginjal']}",
         f"Baris bivariat: {len(biv)}; baris regresi: {len(reg)}",
         "Catatan: hasil adalah asosiasi, bukan sebab-akibat.",
     ]

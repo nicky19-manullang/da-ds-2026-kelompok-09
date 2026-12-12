@@ -78,9 +78,8 @@ CREATE INDEX IF NOT EXISTS idx_wh_fact_visit_service
 CREATE INDEX IF NOT EXISTS idx_wh_fact_visit_diagnosis
     ON public.wh_fact_visit(diagnosis_profile_key);
 
--- RLS aktif tanpa policy client: akses anon/authenticated tertutup sampai
--- aturan akses proyek disepakati. Admin ETL dapat memakai service_role secara
--- aman di lingkungan lokal; jangan pernah menaruh service_role key di aplikasi.
+-- RLS membatasi pembacaan client pada UUID yang tercatat di
+-- wh_dashboard_access. Anon tetap tertutup; service_role hanya untuk ETL lokal.
 ALTER TABLE public.wh_dim_patient ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.wh_dim_date ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.wh_dim_service ENABLE ROW LEVEL SECURITY;
@@ -260,3 +259,64 @@ REVOKE ALL ON FUNCTION public.wh_replace_warehouse(
 GRANT EXECUTE ON FUNCTION public.wh_replace_warehouse(
     JSONB, JSONB, JSONB, JSONB, JSONB, JSONB
 ) TO service_role;
+
+CREATE TABLE IF NOT EXISTS public.wh_dashboard_access (
+    user_id UUID PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE
+);
+ALTER TABLE public.wh_dashboard_access ENABLE ROW LEVEL SECURITY;
+
+CREATE OR REPLACE FUNCTION public.wh_dashboard_is_authorized()
+RETURNS BOOLEAN
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.wh_dashboard_access
+        WHERE user_id = auth.uid()
+    );
+$$;
+REVOKE ALL ON FUNCTION public.wh_dashboard_is_authorized()
+    FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.wh_dashboard_is_authorized()
+    TO authenticated;
+
+GRANT SELECT ON
+    public.wh_dim_patient,
+    public.wh_dim_date,
+    public.wh_dim_service,
+    public.wh_dim_diagnosis_profile,
+    public.wh_fact_visit,
+    public.wh_fact_patient_outcome
+TO authenticated;
+
+DROP POLICY IF EXISTS "wh_patient_read_authorized" ON public.wh_dim_patient;
+CREATE POLICY "wh_patient_read_authorized" ON public.wh_dim_patient
+    FOR SELECT TO authenticated
+    USING (public.wh_dashboard_is_authorized());
+DROP POLICY IF EXISTS "wh_date_read_authorized" ON public.wh_dim_date;
+CREATE POLICY "wh_date_read_authorized" ON public.wh_dim_date
+    FOR SELECT TO authenticated
+    USING (public.wh_dashboard_is_authorized());
+DROP POLICY IF EXISTS "wh_service_read_authorized" ON public.wh_dim_service;
+CREATE POLICY "wh_service_read_authorized" ON public.wh_dim_service
+    FOR SELECT TO authenticated
+    USING (public.wh_dashboard_is_authorized());
+DROP POLICY IF EXISTS "wh_diagnosis_read_authorized"
+    ON public.wh_dim_diagnosis_profile;
+CREATE POLICY "wh_diagnosis_read_authorized"
+    ON public.wh_dim_diagnosis_profile
+    FOR SELECT TO authenticated
+    USING (public.wh_dashboard_is_authorized());
+DROP POLICY IF EXISTS "wh_visit_read_authorized" ON public.wh_fact_visit;
+CREATE POLICY "wh_visit_read_authorized" ON public.wh_fact_visit
+    FOR SELECT TO authenticated
+    USING (public.wh_dashboard_is_authorized());
+DROP POLICY IF EXISTS "wh_outcome_read_authorized"
+    ON public.wh_fact_patient_outcome;
+CREATE POLICY "wh_outcome_read_authorized"
+    ON public.wh_fact_patient_outcome
+    FOR SELECT TO authenticated
+    USING (public.wh_dashboard_is_authorized());

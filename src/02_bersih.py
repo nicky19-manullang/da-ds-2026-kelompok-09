@@ -28,7 +28,7 @@ CATATAN PENTING TENTANG IDENTITAS PASIEN
 Tidak ada nilai yang diisi "asal". Tiap pengisian ditandai kolom flag dan dihitung di ringkasan.
 
 Cara pakai (dari folder induk proyek):
-    python src/02_bersih.py
+    python src/02_bersih.py --allow-sensitive-processing
 """
 
 import argparse
@@ -172,7 +172,17 @@ def main():
     ap = argparse.ArgumentParser(description="Tahap 02: pembersihan dasar.")
     ap.add_argument("--input", default=INPUT_DEFAULT)
     ap.add_argument("--output", default=OUTPUT_DEFAULT)
+    ap.add_argument(
+        "--allow-sensitive-processing",
+        action="store_true",
+        help="konfirmasi bahwa pemrosesan file sumber sensitif telah diizinkan",
+    )
     args = ap.parse_args()
+    if not args.allow_sensitive_processing:
+        ap.error(
+            "Tahap 02 dapat memproses data sensitif. Setelah izin dikonfirmasi, "
+            "tambahkan --allow-sensitive-processing."
+        )
 
     path_in, path_out = Path(args.input), Path(args.output)
     if not path_in.exists():
