@@ -121,6 +121,15 @@ Satu pasien memiliki umur pertama kosong; pasien tersebut tetap disertakan dan k
 | `Y1` (pernah memiliki komplikasi: ulkus, neuropati, retinopati, nefropati, atau CKD) | 323 |
 | `Y2` (pernah memiliki layanan rawat inap/RI) | 249 |
 
+**Catatan rekonsiliasi (2026-12-12):** angka Y1=323 di atas adalah angka pada
+ringkasan historis ini dan tidak dapat direproduksi dari snapshot lokal saat ini.
+Pemrosesan in-memory Tahap 04 dari sumber anonim dengan mapping lokal yang telah
+dikonfirmasi disetujui menghasilkan flag yang sama dengan snapshot Tahap 04
+tersimpan; Tahap 05 menghasilkan 1.024 pasien, 5.258 kunjungan, Y1=305, dan
+Y2=249, cocok dengan CSV Tahap 05 lokal. Gunakan 305 hanya sebagai hitungan yang
+dapat direproduksi untuk snapshot lokal tersebut, bukan sebagai hasil final
+penelitian, sampai sumber/periode observasi dan selisih historis dipastikan.
+
 ### Keputusan dan keterbatasan
 
 - Umur pertama diambil dari baris dengan `tgl_masuk` paling awal; bila tanggal sama, urutan baris sumber menjadi pemutus. `jk` diambil dari kunjungan pertama; tidak ditemukan pasien dengan nilai `jk` yang berbeda antarkunjungan.

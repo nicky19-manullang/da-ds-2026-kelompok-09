@@ -59,9 +59,8 @@ def test_methodology_page_uses_shared_loader_with_synthetic_data(monkeypatch):
         / "halaman"
         / "tentang_data_metode.py"
     )
-
     app = streamlit_testing.AppTest.from_file(str(page), default_timeout=30).run()
 
     assert not app.exception
-    assert any("Y1" in warning.value for warning in app.warning)
-    assert any("Y2" in warning.value for warning in app.warning)
+    assert any("Y1=305" in warning.value for warning in app.warning)
+    assert any("sumber periode observasi" in warning.value for warning in app.warning)

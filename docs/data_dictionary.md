@@ -32,8 +32,10 @@ mengganti, atau mengimputasi file tersebut.
 | `jumlah_komorbid` | Bilangan bulat | Jumlah flag HT, CHF, PPOK, dan PJK |
 | `hari_kunjungan` | Bilangan bulat | Jumlah tanggal kunjungan unik pasien |
 
-Umur dapat kosong; jangan menghapus pasien hanya karena umur tidak tersedia. Tabel pasien
-tidak boleh memiliki ID kosong atau ganda, dan target Y1/Y2 tidak boleh kosong.
+Umur dapat kosong; data sumber Tahap 05 tetap dipertahankan, tetapi pasien dengan umur
+pertama kosong atau bertanda `umur_tidak_wajar` tidak masuk kohor utama Tahap 06.
+Tabel pasien tidak boleh memiliki ID kosong atau ganda, dan target Y1/Y2 tidak boleh
+kosong.
 
 ## Kolom wajib tabel kunjungan
 
@@ -63,6 +65,12 @@ menjelaskannya dan tidak menghitungnya dari Y1 sebagai pengganti.
 - Filter layanan pada dashboard deskriptif hanya memengaruhi metrik dan grafik kunjungan
   yang menyatakan layanan terpilih. Pasien unik dan persentase Y1/Y2 tetap dihitung dari
   seluruh tabel pasien, sehingga pemilihan RJ saja tidak mengubah interpretasi Y2.
+- Untuk analisis utama Tahap 06, populasi adalah pasien berumur valid dengan sedikitnya
+  satu kunjungan RJ; HT, CHF, PPOK, dan PJK diambil dari kunjungan RJ. Analisis sensitivitas
+  mensyaratkan umur, jenis kelamin, dan fitur valid, tetapi tidak mensyaratkan kunjungan
+  RJ; analisis ini menggunakan riwayat komorbiditas seluruh kunjungan.
+- Model klasifikasi Y1/Y2 adalah klasifikasi retrospektif status tercatat, bukan prediksi
+  prospektif. Keputusan populasi dan sensitivitas dirinci di `docs/keputusan.md`.
 
 Definisi tersebut mengikuti `docs/keputusan.md`. Perubahan definisi memerlukan persetujuan
 tim/pembimbing dan catatan keputusan baru sebelum dipakai pada kode atau laporan.

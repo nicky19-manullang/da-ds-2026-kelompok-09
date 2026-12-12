@@ -57,6 +57,19 @@ def main() -> None:
         "Keduanya bukan kejadian baru, diagnosis, atau prediksi kejadian masa depan."
     )
 
+    st.subheader("Populasi analisis yang disetujui")
+    st.markdown(
+        """
+- **Utama:** satu baris per pasien dengan umur valid menurut pipeline dan sedikitnya
+  satu kunjungan rawat jalan (RJ). Pasien dengan umur tidak valid atau tanpa RJ
+  tidak masuk kohor utama.
+- **Sensitivitas:** pasien dengan umur, jenis kelamin, dan fitur komorbid valid
+  tanpa mensyaratkan kunjungan RJ; hasil dilaporkan terpisah dari kohor utama.
+- Y1/Y2 tetap dihitung dari seluruh periode data. Status ini tidak menetapkan
+  urutan waktu prediktor terhadap outcome.
+"""
+    )
+
     st.subheader("Fitur model klasifikasi")
     st.dataframe(
         metode.model_feature_summary(),
@@ -64,8 +77,9 @@ def main() -> None:
         use_container_width=True,
     )
     st.caption(
-        "ID pasien, layanan RI, hari kunjungan, target lain, dan flag pembentuk Y1 "
-        "tidak digunakan sebagai fitur model."
+        "Pada model utama, HT/CHF/PPOK/PJK diambil dari kunjungan RJ. Sensitivitas "
+        "menggunakan riwayat komorbiditas seluruh kunjungan. ID pasien, layanan RI, "
+        "hari kunjungan, target lain, dan flag pembentuk Y1 tidak digunakan sebagai fitur."
     )
 
     st.subheader("Rancangan evaluasi model")
@@ -77,8 +91,9 @@ def main() -> None:
   holdout tidak digunakan untuk memilih model atau parameter.
 - Regresi logistik, Random Forest, dan Extra Trees memakai pembobotan kelas untuk
   membantu menangani ketidakseimbangan outcome. Ambang klasifikasi tetap 0,50.
-- Hasil tetap eksploratif. Karena urutan waktu prediktor-outcome tidak ditetapkan,
-  model ini bukan model prediksi prospektif.
+- Hasil model bersifat eksploratif dan mengklasifikasikan status retrospektif yang
+  tercatat, bukan prediksi prospektif. Skor berbobot kelas belum dikalibrasi untuk
+  ditafsirkan sebagai probabilitas risiko.
 """
     )
 
@@ -92,7 +107,7 @@ def main() -> None:
         "Status menunjukkan keberadaan kolom saja, bukan kelengkapan atau validitas nilainya."
     )
 
-    st.subheader("Hal yang belum diputuskan")
+    st.subheader("Validasi yang masih menunggu")
     for decision in metode.UNRESOLVED_DECISIONS:
         st.warning(decision)
 

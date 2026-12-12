@@ -133,8 +133,8 @@ def main():
         f"{angka(r['n_umur_dikeluarkan'])} pasien dikeluarkan dari analisis karena umur tidak wajar "
         f"({angka(r['n_umur_tidak_wajar'])}) atau umur pertama kosong ({angka(r['n_umur_kosong'])}); "
         "tidak ada nilai yang diisi. "
-        f"{angka(r['n_tanpa_rj'])} pasien tanpa kunjungan rawat jalan tidak masuk analisis utama sementara. "
-        "Pilihan populasi/eksklusi belum final dan harus disetujui di `docs/keputusan.md`. "
+        f"{angka(r['n_tanpa_rj'])} pasien tanpa kunjungan rawat jalan tidak masuk kohor utama "
+        "sesuai keputusan di `docs/keputusan.md`. "
         "Halaman ini tidak memiliki filter tahun atau "
         "layanan: Y1 dan Y2 selalu dihitung dari seluruh riwayat pasien."
     )

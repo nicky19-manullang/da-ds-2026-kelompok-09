@@ -93,14 +93,14 @@ class ClassificationAnalysis:
     prepared: PreparedModelData
     target_results: dict[str, dict[str, ModelEvaluation]]
     target_errors: dict[str, str]
+    sensitivity_prepared: PreparedModelData
+    sensitivity_target_results: dict[str, dict[str, ModelEvaluation]]
+    sensitivity_target_errors: dict[str, str]
 
 
-def prepare_model_data(
-    patients: pd.DataFrame, visits: pd.DataFrame
+def _prepare_model_data_from_table(
+    table: pd.DataFrame, *, require_rj: bool
 ) -> PreparedModelData:
-    """Validate Stage 05 labels and create an ID-free, complete-case feature table."""
-    table = faktor.siapkan_tabel_analisis(patients, visits)
-
     for target in TARGETS:
         values = pd.to_numeric(table[target], errors="coerce")
         if values.isna().any() or not values.isin([0, 1]).all():
@@ -108,19 +108,27 @@ def prepare_model_data(
         table[target] = values.astype("int8")
 
     age = pd.to_numeric(table["umur_pertama"], errors="coerce")
-    valid_age = table["umur_valid"] & age.between(18, 100)
+    valid_age = table["umur_valid"] & age.notna()
     valid_gender = table["jk"].isin(["L", "P"])
+    has_rj = table["punya_rj"].eq(1)
 
     numeric_comorbidities = pd.DataFrame(index=table.index)
     valid_flags = pd.Series(True, index=table.index)
     for column in COMORBIDITIES:
-        values = pd.to_numeric(table[column], errors="coerce")
+        source_column = f"{column}_rj" if require_rj else column
+        values = pd.to_numeric(table[source_column], errors="coerce")
         valid_flags &= values.isin([0, 1])
         numeric_comorbidities[column] = values
 
     eligible = valid_age & valid_gender & valid_flags
+    if require_rj:
+        eligible &= has_rj
     if not eligible.any():
-        raise ValueError("Tidak ada pasien dengan umur, jenis kelamin, dan fitur yang valid.")
+        population = "kohor RJ" if require_rj else "kohor sensitivitas"
+        raise ValueError(
+            f"Tidak ada pasien yang memenuhi kriteria umur, jenis kelamin, "
+            f"dan fitur untuk {population}."
+        )
 
     features = pd.DataFrame(
         {
@@ -139,10 +147,29 @@ def prepare_model_data(
         "eligible": int(eligible.sum()),
         "excluded": int((~eligible).sum()),
         "invalid_age": int((~valid_age).sum()),
+        "no_rj": int((~has_rj).sum()),
         "invalid_gender": int((~valid_gender).sum()),
-        "invalid_comorbidities": int((~valid_flags).sum()),
+        "invalid_comorbidities": int(
+            ((~valid_flags) & (has_rj if require_rj else True)).sum()
+        ),
     }
     return PreparedModelData(features, targets, cohort_summary)
+
+
+def prepare_model_data(
+    patients: pd.DataFrame, visits: pd.DataFrame
+) -> PreparedModelData:
+    """Prepare the approved primary cohort: valid age and at least one RJ visit."""
+    table = faktor.siapkan_tabel_analisis(patients, visits)
+    return _prepare_model_data_from_table(table, require_rj=True)
+
+
+def prepare_sensitivity_model_data(
+    patients: pd.DataFrame, visits: pd.DataFrame
+) -> PreparedModelData:
+    """Prepare valid-age patients without an RJ requirement, using all-visit flags."""
+    table = faktor.siapkan_tabel_analisis(patients, visits)
+    return _prepare_model_data_from_table(table, require_rj=False)
 
 
 def _new_estimators() -> dict[str, Any]:
@@ -284,18 +311,35 @@ def _evaluate_one_target(
 def evaluate_models(
     patients: pd.DataFrame, visits: pd.DataFrame
 ) -> ClassificationAnalysis:
-    """Tune three classifiers on train CV and score the same holdout per target."""
-    prepared = prepare_model_data(patients, visits)
-    results: dict[str, dict[str, ModelEvaluation]] = {}
-    errors: dict[str, str] = {}
-    for target in TARGETS:
-        try:
-            results[target] = _evaluate_one_target(
-                prepared.features, prepared.targets[target], target
-            )
-        except InsufficientClassData as exc:
-            errors[target] = str(exc)
-    return ClassificationAnalysis(prepared, results, errors)
+    """Evaluate the primary RJ cohort and the prespecified all-valid-age sensitivity."""
+    table = faktor.siapkan_tabel_analisis(patients, visits)
+    prepared = _prepare_model_data_from_table(table, require_rj=True)
+    sensitivity_prepared = _prepare_model_data_from_table(table, require_rj=False)
+
+    def evaluate_prepared(
+        data: PreparedModelData,
+    ) -> tuple[dict[str, dict[str, ModelEvaluation]], dict[str, str]]:
+        results: dict[str, dict[str, ModelEvaluation]] = {}
+        errors: dict[str, str] = {}
+        for target in TARGETS:
+            try:
+                results[target] = _evaluate_one_target(
+                    data.features, data.targets[target], target
+                )
+            except InsufficientClassData as exc:
+                errors[target] = str(exc)
+        return results, errors
+
+    results, errors = evaluate_prepared(prepared)
+    sensitivity_results, sensitivity_errors = evaluate_prepared(sensitivity_prepared)
+    return ClassificationAnalysis(
+        prepared=prepared,
+        target_results=results,
+        target_errors=errors,
+        sensitivity_prepared=sensitivity_prepared,
+        sensitivity_target_results=sensitivity_results,
+        sensitivity_target_errors=sensitivity_errors,
+    )
 
 
 def simulation_features(

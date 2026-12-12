@@ -39,9 +39,10 @@ dan database tetap lokal serta diabaikan Git; jangan membagikan data tanpa otori
    `--allow-sensitive-processing`.
 2. Tinjau pemetaan diagnosis secara manual sebelum menjalankan Tahap 04.
 3. Tahap 05 menghasilkan tabel pasien dan kunjungan untuk analisis.
-4. Tahap 06 menjalankan analisis faktor Y1/Y2. Pilihan populasi dan eksklusi masih
-   sementara; skenario sensitivitas tidak dihitung sebelum disetujui dan dicatat di
-   `docs/keputusan.md`.
+4. Tahap 06 menjalankan analisis faktor Y1/Y2 pada pasien berumur valid dengan
+   sedikitnya satu kunjungan RJ; HT, CHF, PPOK, dan PJK diambil dari kunjungan RJ.
+   Sensitivitas memakai pasien berumur, berjenis kelamin, dan berfitur valid tanpa
+   syarat RJ dan dilaporkan terpisah. Keputusan rinci dicatat di `docs/keputusan.md`.
 5. Warehouse lokal dimuat dari tabel Tahap 05.
 
 Sumber data, kamus, dan definisi target dijelaskan di
@@ -79,8 +80,14 @@ python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Tanpa konfigurasi Supabase, aplikasi berjalan dalam mode lokal. Untuk login Supabase,
-atur `SUPABASE_URL` dan `SUPABASE_KEY` melalui `.env`; jangan commit kredensial.
+Login Supabase diwajibkan untuk membuka dashboard. Tanpa `SUPABASE_URL` dan
+`SUPABASE_KEY`, aplikasi terkunci dan tidak beralih ke mode tanpa autentikasi.
+Atur kedua variabel tersebut melalui `.env` lokal; jangan commit kredensial.
+Akun dibuat oleh admin Supabase; aplikasi hanya menyediakan login, bukan pendaftaran.
+Halaman penelitian membaca CSV dari `data/processed/` lokal; file tersebut
+diabaikan Git. Jalankan aplikasi hanya pada mesin yang memiliki data berizin.
+Deployment hosted belum siap karena pembacaan data penelitian belum memakai
+storage terproteksi Supabase.
 
 Jalankan tes dengan:
 

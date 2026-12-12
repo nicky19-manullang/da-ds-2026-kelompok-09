@@ -14,12 +14,12 @@ TARGET_DEFINITIONS = {
 }
 
 FEATURE_NOTES = {
-    "umur_per10": "Umur kunjungan pertama dibagi 10; hanya umur 18–100 yang masuk kohor model.",
+    "umur_per10": "Umur kunjungan pertama dibagi 10; umur tidak valid menurut pipeline dikeluarkan.",
     "jk_P": "Indikator perempuan; laki-laki menjadi referensi.",
-    "ht": "Riwayat hipertensi tercatat.",
-    "chf": "Riwayat gagal jantung tercatat.",
-    "ppok": "Riwayat PPOK tercatat.",
-    "pjk": "Riwayat penyakit jantung koroner tercatat.",
+    "ht": "Riwayat hipertensi yang tercatat pada kunjungan rawat jalan.",
+    "chf": "Riwayat gagal jantung yang tercatat pada kunjungan rawat jalan.",
+    "ppok": "Riwayat PPOK yang tercatat pada kunjungan rawat jalan.",
+    "pjk": "Riwayat penyakit jantung koroner yang tercatat pada kunjungan rawat jalan.",
 }
 
 OPTIONAL_VISIT_COLUMNS = {
@@ -31,16 +31,10 @@ OPTIONAL_VISIT_COLUMNS = {
 
 UNRESOLVED_DECISIONS = (
     "Dokumentasi mencatat Y1=305 pada keluaran Tahap 05 saat ini, tetapi Y1=323 "
-    "pada laporan pembersihan lama. Angka ini perlu direkonsiliasi sebelum dipakai "
-    "sebagai hasil final.",
-    "Populasi analisis faktor (kunjungan RJ dan umur valid) masih sementara. "
-    "Kohor model (umur 18–100, jenis kelamin valid, dan empat flag komorbid biner) "
-    "berbeda dan juga belum disahkan.",
-    "Urutan waktu antara pencatatan faktor dan outcome belum ditetapkan. Y1/Y2 "
-    "menunjukkan status riwayat dalam periode data, bukan kejadian setelah waktu "
-    "prediksi; hasil model tidak boleh ditafsirkan sebagai risiko masa depan.",
-    "Definisi skenario analisis sensitivitas belum disetujui; skenario tersebut "
-    "tidak dihitung atau diasumsikan di halaman ini.",
+    "pada ringkasan Tahap 05 tanggal 2026-12-07. Rekonstruksi in-memory dengan "
+    "mapping lokal yang disetujui mengonfirmasi 305; snapshot historis untuk "
+    "menjelaskan 323 belum tersedia. Pastikan sumber periode observasi dan "
+    "rekonsiliasi sebelum melaporkan angka final.",
 )
 
 

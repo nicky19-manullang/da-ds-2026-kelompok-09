@@ -79,12 +79,62 @@ def test_prepared_features_exclude_ids_targets_and_observation_count():
     assert set(prepared.targets.columns) == {"Y1", "Y2"}
 
 
+def test_primary_cohort_requires_rj_and_uses_rj_comorbidities():
+    patients, visits = _synthetic_data()
+    no_rj_id = patients.loc[1, "id_pasien"]
+    visits = visits.loc[
+        ~(
+            visits["id_pasien"].eq(no_rj_id)
+            & visits["layanan"].eq("RJ")
+        )
+    ].copy()
+    visits.loc[
+        visits["id_pasien"].eq("SYN-0004") & visits["layanan"].eq("RJ"),
+        "ada_ht",
+    ] = 0
+
+    prepared = cm.prepare_model_data(patients, visits)
+
+    assert prepared.cohort_summary["eligible"] == len(patients) - 1
+    assert prepared.cohort_summary["no_rj"] == 1
+    assert prepared.cohort_summary["invalid_comorbidities"] == 0
+    assert prepared.features.loc[3, "ht"] == 0
+
+
+def test_sensitivity_cohort_includes_no_rj_and_uses_all_visit_comorbidities():
+    patients, visits = _synthetic_data()
+    no_rj_id = patients.loc[1, "id_pasien"]
+    visits = visits.loc[
+        ~(
+            visits["id_pasien"].eq(no_rj_id)
+            & visits["layanan"].eq("RJ")
+        )
+    ].copy()
+    visits.loc[
+        visits["id_pasien"].eq("SYN-0004") & visits["layanan"].eq("RJ"),
+        "ada_ht",
+    ] = 0
+
+    prepared = cm.prepare_sensitivity_model_data(patients, visits)
+
+    assert prepared.cohort_summary["eligible"] == len(patients)
+    assert prepared.cohort_summary["no_rj"] == 1
+    assert prepared.features.loc[4, "ht"] == 1
+
+
 def test_models_share_stratified_split_and_return_comparable_metrics():
     patients, visits = _synthetic_data()
+    no_rj_id = patients.loc[1, "id_pasien"]
+    visits = visits.loc[
+        ~(visits["id_pasien"].eq(no_rj_id) & visits["layanan"].eq("RJ"))
+    ].copy()
 
     analysis = cm.evaluate_models(patients, visits)
 
     assert set(analysis.target_results) == {"Y1", "Y2"}
+    assert set(analysis.sensitivity_target_results) == {"Y1", "Y2"}
+    assert analysis.prepared.cohort_summary["eligible"] == len(patients) - 1
+    assert analysis.sensitivity_prepared.cohort_summary["eligible"] == len(patients)
     for results in analysis.target_results.values():
         assert set(results) == {
             cm.MODEL_LOGISTIC,
@@ -157,7 +207,7 @@ def test_model_dashboard_renders_all_tabs_with_synthetic_data(monkeypatch):
     )
     page = Path(__file__).resolve().parents[1] / "halaman" / "model_klasifikasi.py"
 
-    app = streamlit_testing.AppTest.from_file(str(page), default_timeout=90).run()
+    app = streamlit_testing.AppTest.from_file(str(page), default_timeout=180).run()
 
     assert not app.exception
     assert [tab.label for tab in app.tabs] == [
@@ -166,3 +216,7 @@ def test_model_dashboard_renders_all_tabs_with_synthetic_data(monkeypatch):
         "Perbandingan",
         "Simulasi",
     ]
+    assert any(
+        "snapshot ini menghasilkan Y1=305" in item.value
+        for item in app.warning
+    )

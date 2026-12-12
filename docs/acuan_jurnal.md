@@ -50,10 +50,15 @@ Pemeriksaan agregat lokal pada 11 Desember 2026 menunjukkan:
 
 Angka tersebut adalah ringkasan berkas lokal yang tersedia saat dokumen dibuat,
 bukan pengganti pemeriksaan ulang saat analisis final. Ada ketidaksesuaian yang
-harus dibereskan: `docs/laporan_pembersihan.md` mencatat **Y1 = 323**, sedangkan
-CSV Tahap 05 yang saat ini menjadi acuan menghasilkan **Y1 = 305**. Jangan
-memilih salah satu angka untuk naskah sebelum sumber perbedaan ditelusuri dan
-hasilnya direkonsiliasi.
+harus dibereskan: ringkasan Tahap 05 tanggal 2026-12-07 di
+`docs/laporan_pembersihan.md` mencatat **Y1 = 323**, sedangkan rekonstruksi
+Tahap 05 dari snapshot lokal saat ini menghasilkan **Y1 = 305** dan cocok dengan
+CSV Tahap 05 lokal. Snapshot historis yang menghasilkan 323 belum tersedia untuk
+perbandingan. Angka 305 dapat direproduksi untuk snapshot saat ini, tetapi jangan
+tetapkan sebagai hasil penelitian final sebelum pemetaan diagnosis ditinjau dan
+sumber perbedaan historis dibereskan. File mapping dan Tahap 04 lokal juga
+ditulis sebelum perubahan aturan saran diagnosis pada commit `6435ef9`;
+rekonsiliasi harus memastikan versi aturan dan mapping yang benar-benar dipakai.
 
 ### Data legacy yang harus dipisahkan
 
@@ -66,9 +71,11 @@ Jangan mencampur data atau hasil dari kedua alur tersebut.
 ### Kriteria kohort
 
 Keluaran Tahap 05 mencakup 1.024 pasien dan 5.258 kunjungan. Kriteria inklusi
-dan eksklusi klinis/administratif sebelum data masuk ke pipeline harus
-dikonfirmasi dari protokol dan sumber rumah sakit. Jangan menyimpulkan kriteria
-tersebut hanya dari jumlah baris atau dari filter pada kode analisis sementara.
+dan eksklusi klinis/administratif sebelum data masuk ke pipeline tetap harus
+dikonfirmasi dari protokol dan sumber rumah sakit. Untuk analisis Tahap 06,
+keputusan kohor operasional adalah pasien berumur valid dengan sedikitnya satu
+kunjungan RJ; definisi lengkap ada di `docs/keputusan.md`. Jangan menyimpulkan
+kelayakan klinis hanya dari jumlah baris atau filter kode.
 
 ## Definisi hasil dan faktor
 
@@ -91,8 +98,9 @@ jadi urutan waktu untuk memperlakukannya sebagai prediktor Y2 belum ditetapkan.
 Implementasi analisis faktor menggunakan jenis kelamin, umur pada kunjungan
 pertama, HT, CHF, PPOK, dan PJK. Umur dimodelkan per kenaikan 10 tahun dalam
 regresi; kelompok umur dipakai untuk ringkasan kategorik. Definisi faktor,
-referensi kategori, penanganan data kosong, dan populasi analisis masih harus
-disahkan sebelum hasil dibekukan untuk jurnal.
+referensi kategori, dan populasi operasional dicatat di `keputusan.md`.
+Sumber periode observasi dan kriteria resmi inklusi/eksklusi masih harus
+didokumentasikan sebelum hasil dibekukan untuk jurnal.
 
 ## ETL dan kualitas data
 
@@ -101,9 +109,9 @@ disahkan sebelum hasil dibekukan untuk jurnal.
    identitas dan peta DPJP tetap terpisah dan privat.
 2. **Tahap 04:** teks diagnosis dari kolom diagnosis kunjungan dipetakan menjadi
    kategori/flag. Pemetaan konservatif; diagnosis yang tidak jelas masuk
-   `LAINNYA`. Pemetaan perlu ditinjau orang lain sebelum diperlakukan sebagai
-   hasil final. Kode ICD seperti E10.0 tidak digunakan untuk menentukan tipe DM
-   pada tahap ini.
+   `LAINNYA`. Pengguna mengonfirmasi mapping lokal telah ditinjau dan disetujui
+   pada 2026-12-12; simpan bukti review internal. Kode ICD seperti E10.0 tidak
+   digunakan untuk menentukan tipe DM pada tahap ini.
 3. **Tahap 05:** tabel pasien dan kunjungan dibentuk dari flag Tahap 04.
    Kunjungan pertama ditentukan oleh tanggal masuk paling awal; jika sama,
    urutan baris sumber dipertahankan. Hari kunjungan menghitung tanggal unik
@@ -126,57 +134,55 @@ Model logistik menghasilkan odds ratio dan interval kepercayaan 95% yang
 disesuaikan terhadap faktor kandidat. Hasil tetap harus ditafsirkan sebagai
 asosiasi.
 
-Namun, analisis utama yang ada saat ini masih **prototipe metodologis**:
+Namun, Rancangan analisis Tahap 06 yang disetujui:
 
-- Kode dan dashboard membatasi populasi utama pada pasien dengan kunjungan RJ,
-  mengecualikan umur tidak wajar dan umur pertama kosong, serta memakai
-  komorbid dari kunjungan RJ.
-- `docs/keputusan.md` menyatakan pilihan populasi/eksklusi tersebut belum
-  disetujui dan sensitivitas belum boleh dihitung atau ditampilkan sebelum
-  disahkan.
-- Berkas hasil Tahap 06 yang tersedia memuat model/skenario tambahan, sementara
-  catatan keputusan belum menyetujuinya. Hasil tersebut jangan dikutip sebagai
-  temuan final sebelum kode, keputusan, dan hasil dihitung ulang secara
-  konsisten.
+- Analisis utama memakai pasien berumur valid dengan kunjungan RJ dan komorbid
+  yang tercatat pada RJ; sensitivitas memakai pasien dengan umur, jenis kelamin,
+  dan fitur valid tanpa syarat RJ, dengan komorbid seluruh kunjungan.
+- Model Y1/Y2 hanya mengklasifikasikan status retrospektif yang tercatat; model
+  bukan prediksi prospektif atau alat klinis. Hasil klasifikasi tetap eksploratif.
+- Jumlah Y1=305 dapat direproduksi pada snapshot lokal saat ini, tetapi belum
+  final; ringkasan Tahap 05 tanggal 2026-12-07 mencatat Y1=323. Jangan kutip
+  hitungan atau hasil model sebagai final sebelum pemetaan diagnosis ditinjau dan
+  perbedaan snapshot historis diperiksa.
 
-Sebelum menyusun bagian Hasil, tetapkan populasi utama, aturan umur,
-penanganan pasien tanpa RJ, model yang akan dilaporkan, dan apakah analisis
-sensitivitas disetujui. Setelah itu jalankan ulang pipeline dan cocokkan angka
-hasil dengan CSV acuan.
+Sebelum menyusun bagian Hasil, selesaikan peninjauan mapping, jalankan ulang
+pipeline, dan cocokkan denominator serta angka hasil dengan CSV acuan dan
+keputusan yang tercatat.
 
 ## Pendekatan klasifikasi
 
-Judul mencantumkan “Pendekatan Klasifikasi”, tetapi **belum ada hasil
-klasifikasi yang tervalidasi untuk kohort penelitian terkini**. Model pada
-`model.py`/`halaman/klasifikasi_tipe.py` merupakan prototipe klasifikasi tipe DM
-dengan skema dan alur legacy/simulasi; model tersebut bukan bukti performa
-klasifikasi pada 1.024 pasien Tahap 05. Navigasi dashboard penelitian saat ini
-berisi kesiapan data, ringkasan deskriptif, profil pasien, komorbid/komplikasi,
-dan faktor yang berhubungan.
+Dashboard penelitian kini memiliki eksperimen klasifikasi Y1 dan Y2 terpisah
+dengan regresi logistik, Random Forest, dan Extra Trees. Tujuannya adalah
+mengklasifikasikan **status retrospektif yang tercatat**, bukan memprediksi
+kejadian mendatang. Kohor utama dan sensitivitas mengikuti `docs/keputusan.md`;
+hasilnya tetap eksploratif dan belum boleh dipakai sebagai hasil final sebelum
+validasi pemetaan diagnosis selesai.
 
-Sebelum bagian klasifikasi masuk ke jurnal, tim perlu menetapkan:
+Sebelum hasil klasifikasi dipakai dalam jurnal:
 
-1. target klasifikasi yang tepat (misalnya Y1 dan Y2 secara terpisah atau target
-   lain yang disetujui);
-2. prediktor yang tersedia sebelum hasil terjadi, agar tidak terjadi kebocoran
-   label atau penggunaan informasi dari periode hasil;
-3. strategi pembagian data/validasi yang mencegah kunjungan dari pasien yang
-   sama masuk ke data latih dan uji;
-4. metrik yang akan dilaporkan, termasuk performa per kelas dan penanganan
-   ketidakseimbangan kelas; dan
-5. cara membedakan klasifikasi status tercatat dari prediksi kejadian masa
-   depan.
+1. peninjau pemetaan diagnosis menyetujui pemetaan; pemilik pipeline mencari
+   snapshot historis yang menghasilkan Y1=323 dan merekonsiliasinya dengan
+   Y1=305 yang direproduksi pada snapshot lokal saat ini, termasuk memastikan
+   versi aturan saran diagnosis dan mapping manual;
+2. pipeline dijalankan kembali pada snapshot/mapping yang disetujui dan angka
+   denominator serta outcome diperbarui;
+3. hasil utama dan sensitivitas ditinjau bersama metrik per kelas, class weight,
+   dan keterbatasan kalibrasi skor; dan
+4. peneliti utama menyetujui penempatan model sebagai analisis eksploratif,
+   terpisah dari klaim asosiasi atau manfaat klinis.
 
-Jika klasifikasi belum dapat didefinisikan dan divalidasi pada kohort terkini,
-jangan gunakan metrik dari prototipe legacy sebagai hasil penelitian ini.
-Pertimbangkan untuk meninjau kembali kecocokan frasa “Pendekatan Klasifikasi”
-di judul setelah keputusan metodologis dibuat.
+Pembagian data per pasien mencegah pasien yang sama masuk train dan holdout,
+tetapi tidak menyelesaikan urutan waktu prediktor-outcome. Karena itu model ini
+tidak dapat dipresentasikan sebagai prediksi prospektif. Jangan gunakan hasil
+dari prototipe klasifikasi legacy sebagai hasil model penelitian terkini.
 
 ## Dashboard, warehouse, dan penyimpanan
 
 Dashboard penelitian membaca tabel Tahap 05 dan menampilkan kesiapan data,
-ringkasan deskriptif, profil pasien, komorbid/komplikasi, serta faktor yang
-berhubungan. Dashboard tidak membuktikan validitas klinis pemetaan diagnosis.
+ringkasan deskriptif, profil pasien, komorbid/komplikasi, faktor yang
+berhubungan, model klasifikasi, tentang data/metode, dan kualitas data.
+Dashboard tidak membuktikan validitas klinis pemetaan diagnosis.
 
 Warehouse proyek terkini menggunakan model bintang dengan:
 
@@ -192,12 +198,18 @@ aplikasi melalui API tetap tertutup sampai aturan akses anggota tim disepakati.
 ETL mengganti isi tabel `wh_*` secara atomik dan memakai `service_role` hanya
 dari lingkungan lokal.
 
-Perubahan penyimpanan ini perlu direkonsiliasi dengan keputusan terdahulu yang
-menyebut keluaran Tahap 05 tetap lokal. Pastikan izin penggunaan dan
-penyimpanan data kesehatan di layanan cloud telah sesuai dengan persetujuan
-rumah sakit, kebijakan institusi, dan aturan yang berlaku. Jangan memasukkan
-data baris pasien, peta identitas, kredensial, atau kunci Supabase ke naskah,
-Git, issue, maupun lampiran publik.
+Pengguna mengonfirmasi izin rumah sakit dan Supabase, serta menyatakan hanya ada
+satu akun autentikasi yang didaftarkan. Kode aplikasi hanya menyediakan
+`sign_in_with_password`; tidak ada alur pendaftaran. Tanpa konfigurasi Supabase,
+dashboard sekarang terkunci, bukan terbuka sebagai demo lokal. Keberadaan akun
+dan status konfigurasi pada proyek Supabase aktif tidak dapat diverifikasi dari
+repo. Policy client untuk `wh_*` sengaja tetap tidak ada; aplikasi penelitian
+membaca `data/processed/*.csv` lokal, bukan warehouse Supabase. Data tersebut
+diabaikan Git, jadi deployment hosted belum siap tanpa storage/mount terproteksi
+dan keputusan akses yang sesuai.
+
+Jangan memasukkan data baris pasien, peta identitas, kredensial, atau kunci
+Supabase ke naskah, Git, issue, maupun lampiran publik.
 
 ## Keterbatasan yang perlu dibahas
 
@@ -215,24 +227,27 @@ Git, issue, maupun lampiran publik.
 - Penggabungan pasien memakai ID samaran; jumlah pasien dan keterkaitan rekam
   perlu dijelaskan sesuai proses anonimisasi dan deduplikasi.
 
-## Hal yang harus diselesaikan sebelum naskah final
+## Gerbang penyelesaian sebelum naskah final
 
-1. Rekonsiliasi jumlah Y1 (305 pada CSV saat ini versus 323 pada laporan lama).
-2. Dokumentasikan sumber data, kriteria inklusi/eksklusi, dan definisi periode
-   observasi dari protokol/sumber resmi.
-3. Sahkan pemetaan diagnosis dan pilihan populasi/eksklusi analisis faktor.
-4. Sahkan model utama dan status analisis sensitivitas; regenerasi seluruh
-   hasil dari satu implementasi yang konsisten.
-5. Tetapkan target dan protokol klasifikasi untuk kohort terkini, atau tinjau
-   kembali frasa klasifikasi pada judul.
-6. Rekonsiliasi keputusan penyimpanan lokal dengan pemuatan warehouse ke
-   Supabase, termasuk izin, RLS, dan siapa yang boleh membaca data.
-7. Bekukan versi data, kode, dan tabel agregat yang dipakai dalam jurnal;
-   jangan mengambil angka dari prototipe lama atau CSV legacy.
+| Status | Tindakan | Penanggung jawab / bukti selesai |
+|---|---|---|
+| Dikonfirmasi pengguna; peran/bukti belum dicatat | Mapping lokal telah dinyatakan ditinjau/disetujui; rekonstruksi Tahap 04 in-memory lulus dan sembilan flag cocok dengan snapshot tersimpan setelah normalisasi tipe. Jangan menganggap saran otomatis sebagai persetujuan klinis. | Catat peran reviewer, tanggal, dan rujukan bukti di catatan internal; jangan menaruh teks diagnosis mentah di Git. |
+| Menunggu | Cari sumber/snapshot yang menghasilkan Y1=323 dan cocokkan dengan Y1=305 yang direproduksi dari snapshot lokal. | Pemilik pipeline; catat versi input, aturan/mapping, pipeline, dan agregat per tahap. |
+| Menunggu | Konfirmasi sumber resmi, periode observasi, dan kriteria inklusi/eksklusi dari protokol atau pemilik data. Snapshot saat ini mencakup kunjungan 2023-01-05–2025-12-31; rentang teramati ini bukan bukti periode resmi. | Peneliti utama/pemilik data; dokumentasikan rujukan dan denominator yang disetujui. |
+| Diverifikasi in-memory; finalisasi menunggu protokol | Tahap 04–05 direkonstruksi tanpa menulis file; kohor, analisis faktor, dan model utama/sensitivitas berhasil dihitung pada snapshot lokal. Ulangi dan arsipkan hanya setelah sumber/periode resmi dipastikan. | Pemilik pipeline; semua hasil final harus memakai snapshot dan mapping yang sama. |
+| Ditetapkan, belum final | Model adalah klasifikasi retrospektif status tercatat; kohor utama RJ + umur valid, sensitivitas pasien berumur valid dengan fitur/jenis kelamin valid. | Keputusan operasional ada di `keputusan.md`; hasil tetap eksploratif sampai sumber/periode dan Y1 direkonsiliasi. |
+| Dikonfirmasi pengguna; konfigurasi remote belum diverifikasi | Pengguna menyatakan izin RS/Supabase telah disetujui dan satu akun dibuat. Kode hanya mengizinkan login Supabase; RLS `wh_*` tetap tanpa policy client. | Pemilik data/admin; pastikan daftar akun aktif dan scope izin sesuai, lalu simpan rujukan internal. Jangan membuat policy client atau mengunggah ulang tanpa kebutuhan eksplisit. |
+| Diputuskan: lokal | Dashboard membaca CSV lokal yang diabaikan Git; pengguna memilih menjalankan hanya pada mesin yang memiliki data berizin. Tidak ada deployment hosted dalam scope saat ini. | Pastikan `.env` lokal tidak masuk Git dan mesin dibatasi ke pengguna berwenang; jangan salin CSV ke repository/hosting publik. |
+| Menunggu | Bekukan versi data, mapping, kode, konfigurasi akses, dan tabel agregat untuk naskah. | Peneliti utama; catat commit/snapshot dan arsipkan hanya agregat yang sudah disetujui. |
+
+Proyek tidak boleh disebut selesai untuk publikasi selama gerbang bertanda
+**Menunggu** belum ditutup. Tes perangkat lunak yang lulus tidak menggantikan
+review mapping, persetujuan pemilik data, atau persetujuan metodologi.
 
 ## Berkas acuan
 
-- `keputusan.md` — keputusan metodologis dan status persetujuan.
+- `keputusan.md` — keputusan analisis operasional, hasil rekonstruksi, dan
+  validasi yang masih menunggu.
 - `data_dictionary.md` — kontrak kolom, unit analisis, dan definisi Y1/Y2.
 - `laporan_pembersihan.md` — laporan kualitas dan ringkasan terdahulu; angka
   target perlu direkonsiliasi dengan CSV terkini.

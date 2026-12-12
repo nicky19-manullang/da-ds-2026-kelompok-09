@@ -2,8 +2,8 @@
 
 Semua fungsi menerima tabel pasien dan kunjungan hasil ``utils.muat_data_penelitian()``
 dan tidak membaca atau menulis berkas. Hasil adalah asosiasi pada register satu rumah
-sakit, bukan sebab-akibat. Pilihan populasi dan eksklusi yang masih sementara dicatat
-di docs/keputusan.md.
+sakit, bukan sebab-akibat. Populasi utama dan sumber faktor dicatat di
+docs/keputusan.md.
 """
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ def siapkan_tabel_analisis(pasien: pd.DataFrame, kunjungan: pd.DataFrame) -> pd.
 
 
 def bangun_populasi(tabel: pd.DataFrame, nama: str) -> pd.DataFrame:
-    """Bangun populasi analisis sementara dari pasien dengan kunjungan rawat jalan."""
+    """Bangun kohor utama dari pasien berumur valid dengan kunjungan rawat jalan."""
     if nama != POP_UTAMA:
         raise ValueError(f"Populasi tidak dikenal: {nama}")
     d = tabel[tabel["umur_valid"] & tabel["punya_rj"].eq(1)].copy()
@@ -279,7 +279,7 @@ class HasilAnalisis:
 
 
 def jalankan_analisis(pasien: pd.DataFrame, kunjungan: pd.DataFrame) -> HasilAnalisis:
-    """Analisis Y1 dan Y2 secara terpisah pada populasi penelitian sementara."""
+    """Analisis Y1 dan Y2 secara terpisah pada kohor utama yang disetujui."""
     tabel_analisis = siapkan_tabel_analisis(pasien, kunjungan)
     hasil = HasilAnalisis(ringkasan=ringkasan_populasi(tabel_analisis))
     d = bangun_populasi(tabel_analisis, POP_UTAMA)
