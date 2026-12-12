@@ -9,22 +9,30 @@ from dotenv import load_dotenv
 def init_supabase():
     load_dotenv()
     url, key = os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY")
-    if url and key:
-        try:
-            from supabase import create_client
+    st.session_state.pop("supabase_client", None)
+    st.session_state.pop("supabase_init_error", None)
 
-            st.session_state["supabase_client"] = create_client(url, key)
-        except Exception as exc:
-            st.session_state["supabase_init_error"] = str(exc)
-    elif "supabase_client" not in st.session_state:
-        st.session_state["supabase_init_error"] = "SUPABASE_URL dan SUPABASE_KEY belum diatur pada .env."
+    if not url or not key:
+        st.session_state.pop("user", None)
+        st.session_state.pop("auth_session", None)
+        st.session_state["supabase_init_error"] = (
+            "SUPABASE_URL dan SUPABASE_KEY belum diatur."
+        )
+        return
+
+    from supabase import create_client
+
+    st.session_state["supabase_client"] = create_client(url, key)
 
 
 def require_login() -> bool:
     client = st.session_state.get("supabase_client")
     if client is None:
-        st.sidebar.info("Mode demo lokal aktif")
-        return True
+        reason = st.session_state.get(
+            "supabase_init_error", "Klien Supabase tidak tersedia."
+        )
+        st.error(f"Dashboard terkunci karena autentikasi Supabase gagal: {reason}")
+        return False
 
     if st.session_state.get("user"):
         user = st.session_state["user"]

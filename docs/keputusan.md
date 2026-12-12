@@ -25,7 +25,16 @@
 - Umur tidak wajar tidak mengeluarkan pasien: umur tetap dikelompokkan menurut nilai umur, dengan flag pasien bernilai benar jika sedikitnya satu kunjungan memiliki `umur_tidak_wajar=True`. Umur pertama kosong diberi kelompok `TIDAK DIKETAHUI`.
 - CSV hasil Tahap 05 tetap lokal dan tidak dimasukkan ke Git.
 
-## Tahap 06 - Faktor dan sensitivitas (2026-12-10)
+## Tahap 06 - Populasi utama dan sensitivitas (2026-12-12)
 
-- Implementasi sementara menampilkan Y1 dan Y2 secara terpisah pada pasien dengan kunjungan rawat jalan; ini bukan persetujuan metodologis atas pilihan populasi atau eksklusi.
-- Belum ada definisi analisis sensitivitas yang disetujui dan dicatat. Sampai persetujuan tim dan pembimbing dicatat di dokumen ini, skenario sensitivitas tidak dihitung atau ditampilkan.
+- Unit analisis adalah satu baris per pasien. Populasi utama mencakup pasien dengan umur pertama tersedia, tidak ditandai `umur_tidak_wajar` oleh pipeline, dan memiliki sedikitnya satu kunjungan RJ.
+- Faktor HT, CHF, PPOK, dan PJK untuk analisis utama diambil dari kunjungan RJ. Y1 dan Y2 tetap merupakan status riwayat yang dihitung selama seluruh periode data.
+- Sensitivitas menggunakan pasien dengan umur valid dan data fitur/jenis kelamin valid tanpa mensyaratkan kunjungan RJ. Faktor komorbiditas sensitivitas menggunakan riwayat seluruh kunjungan. Hasilnya dilaporkan terpisah dari populasi utama.
+- Model Y1/Y2 adalah klasifikasi retrospektif status yang tercatat, bukan prediksi kejadian setelah tanggal indeks dan bukan alat klinis. Urutan waktu fitur-outcome belum ditetapkan.
+- Pengguna menetapkan pada 2026-12-12 bahwa dashboard dijalankan lokal pada mesin yang memiliki data berizin. CSV penelitian tetap lokal; autentikasi Supabase diwajibkan dan tidak ada fallback tanpa login.
+- Pengguna mengonfirmasi pada 2026-12-12 bahwa pemetaan diagnosis telah ditinjau dan disetujui. Validasi Tahap 04 in-memory terhadap sumber anonim dan file mapping lokal lulus; sembilan flag biner hasil hitung ulang cocok dengan snapshot tersimpan setelah normalisasi tipe data.
+- Pada snapshot lokal yang diperiksa, `pasien_bersih.csv` berisi 1.024 pasien dan Y1=305. Rekonstruksi Tahap 05 langsung dari hasil Tahap 04 yang sama, tanpa menulis berkas, menghasilkan 1.024 pasien, 5.258 kunjungan, Y1=305, dan Y2=249; hasil target cocok dengan CSV Tahap 05 lokal.
+- Tanggal kunjungan yang teramati pada snapshot lokal adalah 2023-01-05 sampai 2025-12-31 (5.258 tanggal dapat diparse). Rentang ini berasal dari data, bukan konfirmasi periode resmi dalam protokol; rujukan sumber/periode observasi belum diberikan.
+- Ringkasan Tahap 05 tanggal 2026-12-07 di `docs/laporan_pembersihan.md` mencatat Y1=323. Angka 323 tidak dapat direproduksi dari snapshot Tahap 04 lokal saat ini, dan sumber historisnya belum tersedia untuk perbandingan. Karena itu 305 adalah angka yang dapat direproduksi untuk snapshot lokal, tetapi belum menjadi angka penelitian final sampai sumber periode observasi dan penyebab selisih historis dipastikan.
+- Aturan saran otomatis pada `src/04_diagnosis.py` berubah pada commit `6435ef9`, setelah file mapping lokal dibuat. Saran otomatis bukan mapping yang dipakai bila label manual telah ditinjau; hasil in-memory di atas memverifikasi bahwa mapping manual lokal yang disetujui menghasilkan flag yang sama dengan snapshot Tahap 04 tersimpan.
+- Rekonsiliasi final harus memakai snapshot sumber, versi pipeline, dan versi mapping yang sama; rincian pasien tetap lokal. Jangan mengubah mapping hanya untuk menyamakan jumlah. Bila angka 323 tidak dapat direproduksi dari sumber historis yang sama, catat sebagai angka laporan lama yang belum tervalidasi. Angka final mengikuti keluaran ETL dengan mapping yang telah disetujui.

@@ -6,12 +6,11 @@ Output: data/processed/hasil_bivariat.csv
         data/processed/hasil_regresi.csv
         data/processed/06_analisis_ringkasan.txt
 
-Catatan implementasi sementara (tidak ada pengisian nilai kosong):
-- Populasi implementasi sementara = pasien yang punya kunjungan rawat jalan
-  (punya_rj = 1); keputusan metodologis final belum dicatat.
-- Komorbid sementara diambil dari kunjungan rawat jalan (*_rj).
-- Pasien dengan umur_tidak_wajar (< 18 tahun) atau umur pertama kosong dikeluarkan
-  dari analisis (bukan diisi).
+Keputusan analisis:
+- Populasi utama = pasien dengan umur valid dan sedikitnya satu kunjungan rawat jalan
+  (punya_rj = 1).
+- Komorbid utama diambil dari kunjungan rawat jalan (*_rj).
+- Pasien dengan umur_tidak_wajar atau umur pertama kosong dikeluarkan; nilai tidak diisi.
 - Hasil = asosiasi, bukan sebab-akibat.
 """
 from __future__ import annotations

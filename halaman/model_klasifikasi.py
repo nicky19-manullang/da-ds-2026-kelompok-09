@@ -178,6 +178,10 @@ def _render_target(
         _calibration_chart(results),
         use_container_width=True,
     )
+    st.caption(
+        "Brier score dan kurva kalibrasi merangkum skor model berbobot kelas pada "
+        "holdout; keduanya tidak menyatakan probabilitas risiko yang terkalibrasi."
+    )
     st.subheader("Koefisien / kepentingan fitur")
     st.dataframe(result.feature_summary, hide_index=True, use_container_width=True)
     st.caption(
@@ -187,10 +191,10 @@ def _render_target(
 
 
 def _comparison_table(
-    analysis: cm.ClassificationAnalysis,
+    target_results: dict[str, dict[str, cm.ModelEvaluation]],
 ) -> pd.DataFrame:
     rows = []
-    for target, results in analysis.target_results.items():
+    for target, results in target_results.items():
         for model_key, result in results.items():
             rows.append(
                 {
@@ -249,7 +253,9 @@ def _render_simulation(analysis: cm.ClassificationAnalysis) -> None:
     st.warning(
         "Gunakan profil hipotetis/sintetis saja. Jangan masukkan nama, nomor rekam "
         "medis, atau data pasien. Skor ini mengklasifikasikan status riwayat dalam "
-        "register, bukan diagnosis atau prediksi kejadian masa depan."
+        "register, bukan diagnosis atau prediksi kejadian masa depan. Fitur komorbid "
+        "pada profil utama berarti yang tercatat di kunjungan RJ. Persentase adalah "
+        "skor model berbobot kelas, bukan probabilitas risiko terkalibrasi."
     )
 
     with st.form("model_simulation"):
@@ -257,11 +263,11 @@ def _render_simulation(analysis: cm.ClassificationAnalysis) -> None:
         gender_label = st.selectbox("Jenis kelamin", ["Laki-laki", "Perempuan"])
         col1, col2 = st.columns(2)
         with col1:
-            ht = st.checkbox("Hipertensi (HT)")
-            chf = st.checkbox("Gagal jantung (CHF)")
+            ht = st.checkbox("Hipertensi (HT) tercatat di RJ")
+            chf = st.checkbox("Gagal jantung (CHF) tercatat di RJ")
         with col2:
-            ppok = st.checkbox("PPOK")
-            pjk = st.checkbox("Penyakit jantung koroner (PJK)")
+            ppok = st.checkbox("PPOK tercatat di RJ")
+            pjk = st.checkbox("Penyakit jantung koroner (PJK) tercatat di RJ")
         submitted = st.form_submit_button("Hitung skor demo")
 
     if submitted:
@@ -295,6 +301,12 @@ def main() -> None:
         "Y1/Y2 adalah status riwayat yang tercatat selama periode data—bukan "
         "kejadian baru, diagnosis, atau prediksi risiko masa depan."
     )
+    st.warning(
+        "Mapping lokal telah dikonfirmasi disetujui dan hasil Tahap 04–05 cocok "
+        "saat direkonstruksi in-memory. Namun snapshot ini menghasilkan Y1=305, "
+        "sedangkan ringkasan 2026-12-07 mencatat Y1=323; sumber/periode observasi "
+        "dan selisih tersebut belum tuntas. Angka dan hasil model belum final."
+    )
 
     try:
         pasien, kunjungan = muat_data_penelitian()
@@ -314,8 +326,10 @@ def main() -> None:
     summary = analysis.prepared.cohort_summary
     st.caption(
         f"Kohor model: {angka(summary['eligible'])} dari {angka(summary['total'])} "
-        f"pasien; {angka(summary['excluded'])} dikeluarkan karena umur/fitur "
-        "tidak valid. Kategori eksklusi dapat tumpang tindih."
+        f"pasien; dikeluarkan: umur tidak valid {angka(summary['invalid_age'])}, "
+        f"tanpa RJ {angka(summary['no_rj'])}, jenis kelamin tidak valid "
+        f"{angka(summary['invalid_gender'])}, flag komorbid RJ tidak valid "
+        f"{angka(summary['invalid_comorbidities'])}. Kategori dapat tumpang tindih."
     )
     if any(analysis.target_errors.values()):
         st.warning("Sebagian target belum memenuhi jumlah minimum untuk evaluasi holdout.")
@@ -328,20 +342,53 @@ def main() -> None:
     with tab_y2:
         _render_target("Y2", analysis.target_results.get("Y2"), analysis.target_errors.get("Y2"))
     with tab_compare:
-        st.subheader("Perbandingan pada holdout yang sama")
+        st.subheader("Hasil utama — kohor umur valid dengan kunjungan RJ")
         st.caption(
             "Tiga model memakai baris train/test yang sama per target. Tuning "
             "menggunakan PR-AUC pada CV terstratifikasi di data train; metrik test "
             "tetap dihitung pada holdout terpisah, seed 42, ambang 0,50. Jumlah "
             "positif palsu/negatif palsu disembunyikan bila kurang dari 5."
         )
-        comparison = _comparison_table(analysis)
+        comparison = _comparison_table(analysis.target_results)
         if comparison.empty:
             st.info("Belum ada target yang dapat dievaluasi.")
         else:
             st.dataframe(comparison, hide_index=True, use_container_width=True)
         for _, error in analysis.target_errors.items():
             st.warning(error)
+
+        with st.expander("Analisis sensitivitas — semua pasien dengan umur valid"):
+            sensitivity = analysis.sensitivity_prepared
+            sensitivity_summary = sensitivity.cohort_summary
+            st.caption(
+                f"Kohor sensitivitas: {angka(sensitivity_summary['eligible'])} dari "
+                f"{angka(sensitivity_summary['total'])} pasien; umur, jenis kelamin, "
+                "dan flag komorbid harus valid, tanpa syarat kunjungan RJ. Fitur "
+                "komorbiditas memakai riwayat seluruh kunjungan. Ini spesifikasi "
+                "alternatif, bukan validasi prospektif. Holdout sensitivitas berbeda "
+                "dari holdout kohor utama."
+            )
+            st.caption(
+                "Jumlah status 1: "
+                + ", ".join(
+                    f"{target}={_small_count(int(sensitivity.targets[target].sum()))}"
+                    for target in cm.TARGETS
+                )
+            )
+            sensitivity_comparison = _comparison_table(
+                analysis.sensitivity_target_results
+            )
+            if sensitivity_comparison.empty:
+                st.info("Kohor sensitivitas belum dapat dievaluasi.")
+            else:
+                st.dataframe(
+                    sensitivity_comparison,
+                    hide_index=True,
+                    use_container_width=True,
+                )
+            for _, error in analysis.sensitivity_target_errors.items():
+                st.warning(error)
+
     with tab_simulation:
         _render_simulation(analysis)
 
@@ -351,8 +398,13 @@ def main() -> None:
 - **Tujuan:** membandingkan klasifikasi status Y1/Y2 yang tercatat pada data,
   bukan meramalkan kejadian mendatang.
 - **Unit/populasi:** satu baris per pasien dari keluaran Tahap 05; hanya pasien
-  dengan umur 18–100, jenis kelamin L/P, dan flag komorbid biner yang dianalisis.
-- **Fitur:** umur per 10 tahun, jenis kelamin, HT, CHF, PPOK, dan PJK.
+  dengan umur valid menurut pipeline, sedikitnya satu kunjungan RJ, jenis kelamin
+  L/P, dan flag komorbid RJ biner yang dianalisis.
+- **Sensitivitas:** pasien dengan umur, jenis kelamin, dan komorbiditas valid tanpa
+  syarat RJ, memakai komorbiditas dari seluruh kunjungan; hasil dilaporkan terpisah
+  dari kohor utama.
+- **Fitur utama:** umur per 10 tahun, jenis kelamin, dan HT, CHF, PPOK, serta PJK
+  yang tercatat pada kunjungan RJ.
   `hari_kunjungan`, layanan RI, Y1/Y2 lain, serta komponen diagnosis pembentuk
   Y1 tidak dipakai sebagai fitur.
 - **Model:** regresi logistik, Random Forest, dan Extra Trees dengan class weight.
@@ -365,8 +417,10 @@ def main() -> None:
   prospektif bebas leakage temporal.
 - **Batasan:** satu rumah sakit, label berupa riwayat tercatat, potensi bias
   pencatatan/pengamatan, sampel holdout tunggal, dan belum ada validasi eksternal.
-  Koefisien, feature importance, skor, dan metrik tidak menunjukkan sebab-akibat
-  atau kegunaan klinis.
+  Karena class weight, skor probabilitas, Brier, dan kurva kalibrasi adalah keluaran
+  eksploratif yang belum dikalibrasi untuk interpretasi probabilitas. Koefisien,
+  feature importance, skor, dan metrik tidak menunjukkan sebab-akibat atau
+  kegunaan klinis.
 - **Penggunaan:** untuk demonstrasi dan diskusi penelitian saja. Jangan gunakan
   untuk diagnosis, skrining, keputusan perawatan, atau menyampaikan risiko kepada pasien.
 """
